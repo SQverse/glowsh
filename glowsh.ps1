@@ -19,7 +19,7 @@
 #>
 
 # ============================================================ konfigurasi
-$GlowshVersion = '0.5.3'
+$GlowshVersion = '0.5.4'
 $GlowshRepoRaw = 'https://raw.githubusercontent.com/SQverse/glowsh/main'
 $GlowHome      = Join-Path $HOME '.glowsh'
 $BinDir        = Join-Path $GlowHome 'bin'
@@ -186,9 +186,10 @@ $GlowshQuoteLabels = @{ lucu = @('lucu', 'fun'); hidup = @('hidup', 'life'); aga
 
 # Kategori yang aktif (dari config "quoteKinds"); kosong = semua
 function Get-GlowshQuoteKinds($Configured) {
-    $k = @(@($Configured) | ForEach-Object { [string]$_ } | Where-Object { $_ -and $GlowshQuotes.Contains($_) })
-    if ($k.Count -eq 0) { $k = @($GlowshQuotes.Keys) }
-    return $k
+    $k = New-Object System.Collections.Generic.List[string]
+    foreach ($c in @($Configured)) { $s = [string]$c; if ($s -and $GlowshQuotes.Contains($s)) { $k.Add($s) } }
+    if ($k.Count -eq 0) { return @($GlowshQuotes.Keys) }
+    return $k.ToArray()
 }
 
 # Quote hari ini (sama sepanjang hari) atau acak (-Random)
@@ -261,8 +262,9 @@ function New-GlowshBar([double]$Pct, [int]$Cells, $Pal) {
         if ($i -lt $fill) {
             if ($Pct -ge 85) { $c = $Pal.err }
             else {
+                # dihitung langsung (pipeline ForEach-Object di dalam perulangan sangat lambat di PowerShell)
                 $t = if ($Cells -gt 1) { $i / ($Cells - 1) } else { 0 }
-                $c = @(0, 1, 2 | ForEach-Object { [int]($Pal.P1[$_] + ($Pal.P2[$_] - $Pal.P1[$_]) * $t) }) -join ';'
+                $c = '{0};{1};{2}' -f [int]($Pal.P1[0] + ($Pal.P2[0] - $Pal.P1[0]) * $t), [int]($Pal.P1[1] + ($Pal.P2[1] - $Pal.P1[1]) * $t), [int]($Pal.P1[2] + ($Pal.P2[2] - $Pal.P1[2]) * $t)
             }
             [void]$sb.Append("$e[38;2;${c}m$seg")
         } else { [void]$sb.Append("$e[2;38;2;$($Pal.cm)m$seg$e[22m") }
@@ -297,24 +299,125 @@ function Get-GlowshTodayStats {
     return $res
 }
 
+# ---------- cache harian: hal yang hasilnya sama sepanjang hari (logo, gambar bulan, jadwal sholat)
+# cukup dihitung sekali, tab terminal berikutnya tinggal membaca file kecil.
+function Get-GlowshCacheLines([string]$Key, [scriptblock]$Build) {
+    $dir = Join-Path $HOME '.glowsh\cache'
+    $file = Join-Path $dir ($Key + '.txt')
+    if (Test-Path -LiteralPath $file) { try { return [IO.File]::ReadAllLines($file) } catch {} }
+    $built = @(& $Build)
+    try {
+        if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+        [IO.File]::WriteAllLines($file, [string[]]$built)
+        # bersihkan cache yang sudah lebih dari 3 hari
+        Get-ChildItem $dir -Filter '*.txt' -File | Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-3) } | Remove-Item -ErrorAction SilentlyContinue
+    } catch {}
+    return $built
+}
+
+# Logo GLOWSH dari huruf blok dengan gradasi aksen 1 -> aksen 2. Disimpan sebagai kode ASCII (file ini harus
+# ASCII-only) lalu diubah ke karakter aslinya: # = blok penuh, q w e z = sudut, v = garis tegak, = = garis datar
+function Get-GlowshLogo($Pal) {
+    $e = [char]27
+    $art = @(
+        ' ######q ##q      ######q ##q    ##q#######q##q  ##q',
+        '##w====e ##v     ##w===##q##v    ##v##w====e##v  ##v',
+        '##v  ###q##v     ##v   ##v##v #q ##v#######q#######v',
+        '##v   ##v##v     ##v   ##v##v###q##vz====##v##w==##v',
+        'z######we#######qz######wez###w###we#######v##v  ##v',
+        ' z=====e z======e z=====e  z==ez==e z======ez=e  z=e'
+    )
+    $map = @{ '#' = 0x2588; 'q' = 0x2557; 'w' = 0x2554; 'e' = 0x255D; 'z' = 0x255A; 'v' = 0x2551; '=' = 0x2550 }
+    $n = $art[0].Length
+    # warna per kolom dihitung sekali saja (bukan per huruf)
+    $cols = New-Object 'string[]' $n
+    for ($j = 0; $j -lt $n; $j++) {
+        $t = $j / ($n - 1)
+        $cols[$j] = '{0};{1};{2}' -f [int]($Pal.P1[0] + ($Pal.P2[0] - $Pal.P1[0]) * $t), [int]($Pal.P1[1] + ($Pal.P2[1] - $Pal.P1[1]) * $t), [int]($Pal.P1[2] + ($Pal.P2[2] - $Pal.P1[2]) * $t)
+    }
+    $out = New-Object System.Collections.Generic.List[string]
+    foreach ($row in $art) {
+        $sb = New-Object System.Text.StringBuilder
+        for ($j = 0; $j -lt $row.Length; $j++) {
+            $ch = [string]$row[$j]
+            if ($ch -eq ' ') { [void]$sb.Append(' ') }
+            else { [void]$sb.Append("$e[38;2;$($cols[$j])m" + [string][char]$map[$ch]) }
+        }
+        [void]$sb.Append("$e[0m")
+        $out.Add($sb.ToString())
+    }
+    return $out.ToArray()
+}
+
+# RAM & lama menyala langsung dari Windows (tanpa WMI yang lambat). Komponen kecil ini dikompilasi
+# sekali ke ~\.glowsh\bin\GlowshSys1.dll, sesudahnya tinggal dimuat. WMI tetap dipakai sebagai cadangan.
+function Get-GlowshSysInfo {
+    $res = @{ Os = $null; Ram = $null; UptimeMs = $null }
+    try {
+        $cv = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -ErrorAction Stop
+        $name = [string]$cv.ProductName
+        if ([int]$cv.CurrentBuild -ge 22000) { $name = $name -replace 'Windows 10', 'Windows 11' }   # Windows 11 masih menulis "Windows 10" di sini
+        $res.Os = $name
+    } catch {}
+    try {
+        if (-not ('GlowshSys.Native' -as [type])) {
+            $dll = Join-Path $HOME '.glowsh\bin\GlowshSys1.dll'
+            if (-not (Test-Path $dll)) {
+                $src = @"
+using System;
+using System.Runtime.InteropServices;
+namespace GlowshSys {
+    public static class Native {
+        [StructLayout(LayoutKind.Sequential)]
+        private struct MemStatus {
+            public uint Length; public uint MemoryLoad;
+            public ulong TotalPhys; public ulong AvailPhys; public ulong TotalPageFile; public ulong AvailPageFile;
+            public ulong TotalVirtual; public ulong AvailVirtual; public ulong AvailExtendedVirtual;
+        }
+        [DllImport("kernel32.dll")] private static extern bool GlobalMemoryStatusEx(ref MemStatus m);
+        [DllImport("kernel32.dll")] private static extern ulong GetTickCount64();
+        public static int MemoryLoad() {
+            MemStatus m = new MemStatus();
+            m.Length = (uint)Marshal.SizeOf(typeof(MemStatus));
+            return GlobalMemoryStatusEx(ref m) ? (int)m.MemoryLoad : -1;
+        }
+        public static double UptimeMs() { return (double)GetTickCount64(); }
+    }
+}
+"@
+                New-Item -ItemType Directory -Path (Split-Path $dll) -Force | Out-Null
+                Add-Type -TypeDefinition $src -OutputAssembly $dll -OutputType Library -ErrorAction Stop
+            }
+            if (-not ('GlowshSys.Native' -as [type])) { Add-Type -Path $dll -ErrorAction Stop }
+        }
+        $ram = [GlowshSys.Native]::MemoryLoad()
+        if ($ram -ge 0) { $res.Ram = $ram }
+        $res.UptimeMs = [GlowshSys.Native]::UptimeMs()
+    } catch {
+        try {
+            $os = Get-CimInstance Win32_OperatingSystem -Property Caption, FreePhysicalMemory, TotalVisibleMemorySize, LastBootUpTime -ErrorAction Stop
+            $res.Ram = 100 * (1 - [double]$os.FreePhysicalMemory / [double]$os.TotalVisibleMemorySize)
+            $res.UptimeMs = ((Get-Date) - $os.LastBootUpTime).TotalMilliseconds
+            if (-not $res.Os) { $res.Os = ([string]$os.Caption -replace '^Microsoft\s+', '').Trim() }
+        } catch {}
+    }
+    return $res
+}
+
 function Get-GlowshSysPanel($Pal, [string]$Icon) {
     $e = [char]27; $r = "$e[0m"; $m = "$e[38;2;$($Pal.cm)m"
     $lines = New-Object System.Collections.Generic.List[string]
     $lbl = { param($t) $m + $t.PadRight(9) + $r }
-    $os = $null
-    try { $os = Get-CimInstance Win32_OperatingSystem -Property Caption, FreePhysicalMemory, TotalVisibleMemorySize, LastBootUpTime -ErrorAction Stop } catch {}
-    if ($os) {
-        $lines.Add("$e[1m" + ([string]$os.Caption -replace '^Microsoft\s+', '').Trim() + $r)
-        $ram = 100 * (1 - [double]$os.FreePhysicalMemory / [double]$os.TotalVisibleMemorySize)
-        $lines.Add((& $lbl 'RAM') + (New-GlowshBar $ram 12 $Pal) + ('{0,5}' -f ("$([int]$ram)%")))
-    }
+    $info = Get-GlowshSysInfo
+    if ($info.Os) { $lines.Add("$e[1m" + $info.Os + $r) }
+    if ($null -ne $info.Ram) { $lines.Add((& $lbl 'RAM') + (New-GlowshBar $info.Ram 12 $Pal) + ('{0,5}' -f ("$([int]$info.Ram)%"))) }
     try {
         $dv = New-Object IO.DriveInfo ($env:SystemDrive)
         $used = 100 * (1 - [double]$dv.AvailableFreeSpace / [double]$dv.TotalSize)
         $lines.Add((& $lbl ('Disk ' + $env:SystemDrive.TrimEnd(':'))) + (New-GlowshBar $used 12 $Pal) + ('{0,5}' -f ("$([int]$used)%")))
     } catch {}
-    if ($os) {
-        $up = (Get-Date) - $os.LastBootUpTime
+    if ($null -ne $info.UptimeMs) {
+        $up = [TimeSpan]::FromMilliseconds($info.UptimeMs)
         $upText = if ($up.Days -gt 0) { Get-GlowshText "$($up.Days) hari $($up.Hours) jam" "$($up.Days)d $($up.Hours)h" } else { Get-GlowshText "$($up.Hours) jam $($up.Minutes) mnt" "$($up.Hours)h $($up.Minutes)m" }
         $lines.Add((& $lbl (Get-GlowshText 'Nyala' 'Uptime')) + $upText)
     }
@@ -333,7 +436,8 @@ function Get-GlowshCalendarPanel($Pal, $Culture, [string]$Icon, [datetime]$Now, 
     $lines = New-Object System.Collections.Generic.List[string]
     $mi = Get-GlowshMoon $Now
     if ($Moon) {
-        $art = @(Get-GlowshMoonArt $mi $Pal 8 18)
+        # gambar bulan disimpan per hari & per warna tema
+        $art = @(Get-GlowshCacheLines ('moon-' + $Now.ToString('yyyyMMdd') + '-' + ($Pal.bg + '-' + $Pal.cm).Replace(';', '_')) { Get-GlowshMoonArt $mi $Pal 8 18 })
         for ($i = 0; $i -lt [Math]::Max($grid.Count, $art.Count); $i++) {
             $left = if ($i -lt $grid.Count) { $grid[$i] } else { '' }
             $right = if ($i -lt $art.Count) { $art[$i] } else { '' }
@@ -433,6 +537,27 @@ function Get-GlowshPrayerTimes([double]$Lat, [double]$Lon, [datetime]$Date) {
     )
 }
 
+# Jadwal sholat dari cache harian (per tanggal, lokasi & zona waktu); dihitung ulang kalau belum ada
+function Get-GlowshPrayerTimesCached([double]$Lat, [double]$Lon, [datetime]$Date) {
+    $inv = [Globalization.CultureInfo]::InvariantCulture
+    $tz = [int]([TimeZoneInfo]::Local.GetUtcOffset($Date.Date.AddHours(12))).TotalMinutes
+    $key = 'prayer-' + $Date.ToString('yyyyMMdd') + '-' + $Lat.ToString('0.####', $inv) + '_' + $Lon.ToString('0.####', $inv) + '-' + $tz
+    $cached = Get-GlowshCacheLines $key {
+        foreach ($p in (Get-GlowshPrayerTimes $Lat $Lon $Date)) { $p.Key + '|' + $p.Time.ToString('yyyy-MM-ddTHH:mm', [Globalization.CultureInfo]::InvariantCulture) }
+    }
+    $defs = @{ imsak = @('Imsak', 'Imsak', $false); subuh = @('Subuh', 'Fajr', $true); terbit = @('Terbit', 'Sunrise', $false)
+               dzuhur = @('Dzuhur', 'Dhuhr', $true); ashar = @('Ashar', 'Asr', $true); maghrib = @('Maghrib', 'Maghrib', $true); isya = @('Isya', 'Isha', $true) }
+    $list = New-Object System.Collections.Generic.List[object]
+    foreach ($line in $cached) {
+        $parts = ([string]$line).Split('|')
+        if ($parts.Count -ne 2 -or -not $defs.ContainsKey($parts[0])) { continue }
+        $def = $defs[$parts[0]]
+        $list.Add(@{ Key = $parts[0]; Id = $def[0]; En = $def[1]; Main = $def[2]; Time = [datetime]::ParseExact($parts[1], 'yyyy-MM-ddTHH:mm', $inv) })
+    }
+    if ($list.Count -ne 7) { return Get-GlowshPrayerTimes $Lat $Lon $Date }
+    return $list.ToArray()
+}
+
 function Format-GlowshCountdown([TimeSpan]$T) {
     if ($T.TotalHours -ge 1) { return Get-GlowshText ("{0}j {1}m" -f [int][Math]::Floor($T.TotalHours), $T.Minutes) ("{0}h {1}m" -f [int][Math]::Floor($T.TotalHours), $T.Minutes) }
     return Get-GlowshText ("{0} mnt" -f [int][Math]::Ceiling($T.TotalMinutes)) ("{0} min" -f [int][Math]::Ceiling($T.TotalMinutes))
@@ -447,8 +572,9 @@ function Get-GlowshPrayerPanel($Pal, $Loc, [string]$Icon, [datetime]$Now, $Times
         $lines.Add("$e[38;2;$($Pal.c1)mglowsh lokasi Jakarta$r")
         return New-GlowshBox ($Icon + (Get-GlowshText 'sholat' 'prayer')) $lines.ToArray() $Pal
     }
-    $times = if ($Times) { $Times } else { Get-GlowshPrayerTimes ([double]$Loc.lat) ([double]$Loc.lon) $Now }
-    $next = $times | Where-Object { $_.Main -and $_.Time -gt $Now } | Select-Object -First 1
+    $times = if ($Times) { $Times } else { Get-GlowshPrayerTimesCached ([double]$Loc.lat) ([double]$Loc.lon) $Now }
+    $next = $null
+    foreach ($t in $times) { if ($t.Main -and $t.Time -gt $Now) { $next = $t; break } }
     foreach ($t in $times) {
         $name = (Get-GlowshText $t.Id $t.En).PadRight(8) + $t.Time.ToString('HH:mm')
         if ($next -and $t.Key -eq $next.Key) {
@@ -457,7 +583,8 @@ function Get-GlowshPrayerPanel($Pal, $Loc, [string]$Icon, [datetime]$Now, $Times
         else { $lines.Add($name) }
     }
     if (-not $next) {
-        $tomorrow = (Get-GlowshPrayerTimes ([double]$Loc.lat) ([double]$Loc.lon) $Now.AddDays(1)) | Where-Object { $_.Key -eq 'subuh' }
+        $tomorrow = $null
+        foreach ($t in (Get-GlowshPrayerTimesCached ([double]$Loc.lat) ([double]$Loc.lon) $Now.AddDays(1))) { if ($t.Key -eq 'subuh') { $tomorrow = $t } }
         $lines.Add("$e[1;38;2;$($Pal.c1)m" + (Get-GlowshText 'Subuh besok ' 'Fajr tomorrow ') + $tomorrow.Time.ToString('HH:mm') + $r)
     }
     return New-GlowshBox ($Icon + (Get-GlowshText 'sholat' 'prayer') + ' ' + [char]0x00B7 + ' ' + [string]$Loc.name) $lines.ToArray() $Pal
@@ -535,7 +662,12 @@ function Get-GlowshMoonArt($Moon, $Pal, [int]$Rows = 8, [int]$Cols = 18) {
 function Get-GlowshRecentDirs([int]$Max = 5) {
     $f = Join-Path $HOME '.glowsh\recent.txt'
     if (-not (Test-Path $f)) { return @() }
-    return @([IO.File]::ReadAllLines($f) | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Container) } | Select-Object -First $Max)
+    $found = New-Object System.Collections.Generic.List[string]
+    foreach ($d in [IO.File]::ReadAllLines($f)) {
+        if ($found.Count -ge $Max) { break }
+        if ($d -and [IO.Directory]::Exists($d)) { $found.Add($d) }
+    }
+    return $found.ToArray()
 }
 
 function Add-GlowshRecentDir([string]$Dir) {
@@ -1196,30 +1328,8 @@ if (Get-GlowshSetting 'greet' $true) {
         Write-Host ''
         $__grLogo = $null
         if ((Get-GlowshSetting 'logo' $true) -and $__grWidth -ge 58) {
-            # Logo GLOWSH dari huruf blok. Disimpan sebagai kode ASCII (file ini harus ASCII-only),
-            # diubah ke karakter aslinya di sini: # = blok penuh, q w e z = sudut, v = garis tegak, = = garis datar
-            $__grArt = @(
-                ' ######q ##q      ######q ##q    ##q#######q##q  ##q',
-                '##w====e ##v     ##w===##q##v    ##v##w====e##v  ##v',
-                '##v  ###q##v     ##v   ##v##v #q ##v#######q#######v',
-                '##v   ##v##v     ##v   ##v##v###q##vz====##v##w==##v',
-                'z######we#######qz######wez###w###we#######v##v  ##v',
-                ' z=====e z======e z=====e  z==ez==e z======ez=e  z=e'
-            )
-            $__grMap = @{ '#' = 0x2588; 'q' = 0x2557; 'w' = 0x2554; 'e' = 0x255D; 'z' = 0x255A; 'v' = 0x2551; '=' = 0x2550 }
-            $__grLogo = foreach ($__grRow in $__grArt) {
-                $__grSb = New-Object System.Text.StringBuilder
-                for ($__grJ = 0; $__grJ -lt $__grRow.Length; $__grJ++) {
-                    $__grCh = [string]$__grRow[$__grJ]
-                    if ($__grCh -eq ' ') { [void]$__grSb.Append(' '); continue }
-                    # gradasi warna dari kiri (aksen 1) ke kanan (aksen 2)
-                    $__grT = $__grJ / ($__grRow.Length - 1)
-                    $__grRgbNow = @(0, 1, 2 | ForEach-Object { [int]($__grP1[$_] + ($__grP2[$_] - $__grP1[$_]) * $__grT) }) -join ';'
-                    [void]$__grSb.Append("$__grE[38;2;${__grRgbNow}m" + [string][char]$__grMap[$__grCh])
-                }
-                [void]$__grSb.Append("$__grE[0m")
-                $__grSb.ToString()
-            }
+            # Logo hanya bergantung pada warna tema, jadi disimpan di cache dan tidak digambar ulang tiap tab
+            $__grLogo = @(Get-GlowshCacheLines ('logo-' + ($__grPal.c1 + '-' + $__grPal.c2).Replace(';', '_')) { Get-GlowshLogo $__grPal })
         }
         if ($__grWidth -ge 58) {
             # Blok-blok sapaan, disusun otomatis sesuai lebar jendela
@@ -1235,8 +1345,8 @@ if (Get-GlowshSetting 'greet' $true) {
             if ($__grLoc -and $null -ne $__grLoc.lat) {
                 # Dihitung sekali, dipakai panel sholat & penentuan tanggal hijriah (berganti saat Maghrib)
                 try {
-                    $__grTimes = @(Get-GlowshPrayerTimes ([double]$__grLoc.lat) ([double]$__grLoc.lon) $__grNow)
-                    $__grAfterMaghrib = ($__grNow -ge ($__grTimes | Where-Object { $_.Key -eq 'maghrib' }).Time)
+                    $__grTimes = @(Get-GlowshPrayerTimesCached ([double]$__grLoc.lat) ([double]$__grLoc.lon) $__grNow)
+                    foreach ($__grPt in $__grTimes) { if ($__grPt.Key -eq 'maghrib') { $__grAfterMaghrib = ($__grNow -ge $__grPt.Time) } }
                 } catch {}
             }
             if (Get-GlowshSetting 'sholat' $true) { try { $__grPanels += ,@(Get-GlowshPrayerPanel $__grPal $__grLoc (& $__grIc 0xF017) $__grNow $__grTimes) } catch {} }
@@ -2892,7 +3002,7 @@ function Show-GlowshPrayerToday {
     Enable-VirtualTerminal
     $times = $null; $after = $false
     if ($loc -and $null -ne $loc.lat) {
-        $times = @(Get-GlowshPrayerTimes ([double]$loc.lat) ([double]$loc.lon) $now)
+        $times = @(Get-GlowshPrayerTimesCached ([double]$loc.lat) ([double]$loc.lon) $now)
         $after = $now -ge ($times | Where-Object { $_.Key -eq 'maghrib' }).Time
     }
     Write-Host ''
