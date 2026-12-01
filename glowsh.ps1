@@ -19,7 +19,7 @@
 #>
 
 # ============================================================ konfigurasi
-$GlowshVersion = '0.5.2'
+$GlowshVersion = '0.5.3'
 $GlowshRepoRaw = 'https://raw.githubusercontent.com/SQverse/glowsh/main'
 $GlowHome      = Join-Path $HOME '.glowsh'
 $BinDir        = Join-Path $GlowHome 'bin'
@@ -438,7 +438,8 @@ function Format-GlowshCountdown([TimeSpan]$T) {
     return Get-GlowshText ("{0} mnt" -f [int][Math]::Ceiling($T.TotalMinutes)) ("{0} min" -f [int][Math]::Ceiling($T.TotalMinutes))
 }
 
-function Get-GlowshPrayerPanel($Pal, $Loc, [string]$Icon, [datetime]$Now) {
+# $Times opsional: jadwal yang sudah dihitung pemanggil (supaya tidak dihitung dua kali saat startup)
+function Get-GlowshPrayerPanel($Pal, $Loc, [string]$Icon, [datetime]$Now, $Times = $null) {
     $e = [char]27; $r = "$e[0m"; $m = "$e[38;2;$($Pal.cm)m"
     $lines = New-Object System.Collections.Generic.List[string]
     if (-not $Loc -or $null -eq $Loc.lat) {
@@ -446,7 +447,7 @@ function Get-GlowshPrayerPanel($Pal, $Loc, [string]$Icon, [datetime]$Now) {
         $lines.Add("$e[38;2;$($Pal.c1)mglowsh lokasi Jakarta$r")
         return New-GlowshBox ($Icon + (Get-GlowshText 'sholat' 'prayer')) $lines.ToArray() $Pal
     }
-    $times = Get-GlowshPrayerTimes ([double]$Loc.lat) ([double]$Loc.lon) $Now
+    $times = if ($Times) { $Times } else { Get-GlowshPrayerTimes ([double]$Loc.lat) ([double]$Loc.lon) $Now }
     $next = $times | Where-Object { $_.Main -and $_.Time -gt $Now } | Select-Object -First 1
     foreach ($t in $times) {
         $name = (Get-GlowshText $t.Id $t.En).PadRight(8) + $t.Time.ToString('HH:mm')
@@ -490,26 +491,36 @@ function Get-GlowshMoon([datetime]$Now) {
 # (Meslo di Windows Terminal kira-kira 0,42), jadi 8 baris butuh ~18 kolom supaya bulannya bulat.
 function Get-GlowshMoonArt($Moon, $Pal, [int]$Rows = 8, [int]$Cols = 18) {
     $e = [char]27
-    $halfX = $Cols / 2.0; $halfY = $Rows    # tinggi dalam piksel = 2 x baris
+    $halfX = $Cols / 2.0; $halfY = [double]$Rows    # tinggi dalam piksel = 2 x baris
     $k = [Math]::Cos($Moon.Theta)
-    $bg = @($Pal.bg -split ';' | ForEach-Object { [int]$_ }); $mu = @($Pal.cm -split ';' | ForEach-Object { [int]$_ })
-    $dark = @(0, 1, 2 | ForEach-Object { [int]($bg[$_] + ($mu[$_] - $bg[$_]) * 0.35) }) -join ';'
-    $light = @(255, 246, 214); $shade = @(206, 192, 150)
-    $pixel = { param($px, $py)
-        $nx = ($px + 0.5 - $halfX) / $halfX; $ny = ($py + 0.5 - $halfY) / $halfY
-        $d2 = $nx * $nx + $ny * $ny
-        if ($d2 -gt 1.0) { return $null }
-        $w = [Math]::Sqrt([Math]::Max(0.0, 1.0 - $ny * $ny))
-        $lit = if ($Moon.Waxing) { $nx -ge $k * $w } else { $nx -le -$k * $w }
-        if (-not $lit) { return $dark }
-        $t = [Math]::Sqrt($d2)    # makin ke tepi makin redup: efek bola 3D
-        return (@(0, 1, 2 | ForEach-Object { [int]($light[$_] + ($shade[$_] - $light[$_]) * $t) }) -join ';')
+    $waxing = [bool]$Moon.Waxing
+    $bg = $Pal.bg -split ';'; $mu = $Pal.cm -split ';'
+    $dark = '{0};{1};{2}' -f [int]([int]$bg[0] + ([int]$mu[0] - [int]$bg[0]) * 0.35), [int]([int]$bg[1] + ([int]$mu[1] - [int]$bg[1]) * 0.35), [int]([int]$bg[2] + ([int]$mu[2] - [int]$bg[2]) * 0.35)
+    # Warna tiap piksel dihitung sekali ke array datar (tanpa memanggil fungsi per piksel: jauh lebih cepat di PowerShell).
+    # Bagian terang: dari krem (255,246,214) di tengah ke (206,192,150) di tepi -> efek bola 3D. $null = di luar lingkaran.
+    $hPx = 2 * $Rows
+    $px = New-Object 'string[]' ($Cols * $hPx)
+    for ($py = 0; $py -lt $hPx; $py++) {
+        $ny = ($py + 0.5 - $halfY) / $halfY
+        $rem = 1.0 - $ny * $ny
+        if ($rem -le 0) { continue }
+        $w = [Math]::Sqrt($rem)
+        for ($cx = 0; $cx -lt $Cols; $cx++) {
+            $nx = ($cx + 0.5 - $halfX) / $halfX
+            $d2 = $nx * $nx + $ny * $ny
+            if ($d2 -gt 1.0) { continue }
+            $lit = if ($waxing) { $nx -ge $k * $w } else { $nx -le -$k * $w }
+            if ($lit) {
+                $t = [Math]::Sqrt($d2)
+                $px[$py * $Cols + $cx] = '{0};{1};{2}' -f [int](255 - 49 * $t), [int](246 - 54 * $t), [int](214 - 64 * $t)
+            } else { $px[$py * $Cols + $cx] = $dark }
+        }
     }
     $artRows = New-Object System.Collections.Generic.List[string]
     for ($ry = 0; $ry -lt $Rows; $ry++) {
         $sb = New-Object System.Text.StringBuilder
         for ($cx = 0; $cx -lt $Cols; $cx++) {
-            $top = & $pixel $cx (2 * $ry); $bot = & $pixel $cx (2 * $ry + 1)
+            $top = $px[(2 * $ry) * $Cols + $cx]; $bot = $px[(2 * $ry + 1) * $Cols + $cx]
             if ($top -and $bot) { [void]$sb.Append("$e[38;2;${top};48;2;${bot}m" + [char]0x2580 + "$e[0m") }
             elseif ($top) { [void]$sb.Append("$e[38;2;${top}m" + [char]0x2580 + "$e[0m") }
             elseif ($bot) { [void]$sb.Append("$e[38;2;${bot}m" + [char]0x2584 + "$e[0m") }
@@ -1220,13 +1231,15 @@ if (Get-GlowshSetting 'greet' $true) {
             if (Get-GlowshSetting 'sysinfo' $true) { try { $__grPanels += ,@(Get-GlowshSysPanel $__grPal (& $__grIc 0xF2DB)) } catch {} }
             $__grLoc = Get-GlowshSetting 'location' $null
             $__grAfterMaghrib = $false
+            $__grTimes = $null
             if ($__grLoc -and $null -ne $__grLoc.lat) {
+                # Dihitung sekali, dipakai panel sholat & penentuan tanggal hijriah (berganti saat Maghrib)
                 try {
-                    $__grMg = (Get-GlowshPrayerTimes ([double]$__grLoc.lat) ([double]$__grLoc.lon) $__grNow | Where-Object { $_.Key -eq 'maghrib' }).Time
-                    $__grAfterMaghrib = ($__grNow -ge $__grMg)
+                    $__grTimes = @(Get-GlowshPrayerTimes ([double]$__grLoc.lat) ([double]$__grLoc.lon) $__grNow)
+                    $__grAfterMaghrib = ($__grNow -ge ($__grTimes | Where-Object { $_.Key -eq 'maghrib' }).Time)
                 } catch {}
             }
-            if (Get-GlowshSetting 'sholat' $true) { try { $__grPanels += ,@(Get-GlowshPrayerPanel $__grPal $__grLoc (& $__grIc 0xF017) $__grNow) } catch {} }
+            if (Get-GlowshSetting 'sholat' $true) { try { $__grPanels += ,@(Get-GlowshPrayerPanel $__grPal $__grLoc (& $__grIc 0xF017) $__grNow $__grTimes) } catch {} }
             if (Get-GlowshSetting 'calendar' $true) {
                 try {
                     $__grPanels += ,@(Get-GlowshCalendarPanel $__grPal $__grCulture (& $__grIc 0xF073) $__grNow ([bool](Get-GlowshSetting 'moon' $true)) ([int](Get-GlowshSetting 'hijriOffset' 0)) $__grAfterMaghrib)
@@ -2877,10 +2890,13 @@ function Show-GlowshPrayerToday {
     $now = Get-Date
     $ic = if ($env:WT_SESSION -or $env:TERM_PROGRAM) { [string][char]0xF017 + ' ' } else { '' }
     Enable-VirtualTerminal
+    $times = $null; $after = $false
+    if ($loc -and $null -ne $loc.lat) {
+        $times = @(Get-GlowshPrayerTimes ([double]$loc.lat) ([double]$loc.lon) $now)
+        $after = $now -ge ($times | Where-Object { $_.Key -eq 'maghrib' }).Time
+    }
     Write-Host ''
-    foreach ($l in (Get-GlowshPrayerPanel $pal $loc $ic $now)) { Write-Host "  $l" }
-    $after = $false
-    if ($loc -and $null -ne $loc.lat) { $after = $now -ge ((Get-GlowshPrayerTimes ([double]$loc.lat) ([double]$loc.lon) $now) | Where-Object { $_.Key -eq 'maghrib' }).Time }
+    foreach ($l in (Get-GlowshPrayerPanel $pal $loc $ic $now $times)) { Write-Host "  $l" }
     $hOff = [int](Get-GlowshSettingValue 'hijriOffset')
     Write-Host ('  ' + (Get-GlowshHijriText ($now.Date.AddDays($hOff + $(if ($after) { 1 } else { 0 }))))) -ForegroundColor Cyan
     Write-Host ('  ' + (L 'Metode Kemenag RI (Subuh 20 derajat, Isya 18 derajat, ihtiyath 2 menit). Selisih 1-2 menit dengan jadwal resmi itu wajar.' 'Indonesian Ministry of Religious Affairs method (Fajr 20 deg, Isha 18 deg, 2-minute safety margin). A 1-2 minute difference from official tables is normal.')) -ForegroundColor DarkGray
@@ -2888,6 +2904,43 @@ function Show-GlowshPrayerToday {
 }
 
 # ============================================================ bantuan & pengaturan
+# Jarak Levenshtein sederhana untuk menebak perintah glowsh yang salah ketik (quotes -> quote)
+function Get-GlowshCommandDistance([string]$From, [string]$To) {
+    $prev = New-Object 'int[]' ($To.Length + 1)
+    $cur = New-Object 'int[]' ($To.Length + 1)
+    for ($j = 0; $j -le $To.Length; $j++) { $prev[$j] = $j }
+    for ($i = 1; $i -le $From.Length; $i++) {
+        $cur[0] = $i
+        for ($j = 1; $j -le $To.Length; $j++) {
+            $cost = if ($From[$i - 1] -eq $To[$j - 1]) { 0 } else { 1 }
+            $cur[$j] = [Math]::Min([Math]::Min($prev[$j] + 1, $cur[$j - 1] + 1), $prev[$j - 1] + $cost)
+        }
+        $swap = $prev; $prev = $cur; $cur = $swap
+    }
+    return $prev[$To.Length]
+}
+
+function Show-GlowshUnknownCommand([string]$Name, [string[]]$Rest) {
+    $known = @('theme', 'wallpaper', 'share', 'import', 'explain', 'why', 'wrapped', 'browse', 'submit', 'doctor', 'settings',
+               'lang', 'name', 'quote', 'go', 'lokasi', 'location', 'sholat', 'prayer', 'hijri', 'update', 'uninstall', 'version') + @($GlowshToggles.Keys)
+    $best = $null; $bestDist = 99
+    foreach ($cand in $known) {
+        $dist = Get-GlowshCommandDistance $Name $cand
+        # "quotes" diawali "quote", "set" awal dari "settings" -> anggap sangat mirip
+        if ($Name.Length -ge 3 -and ($cand.StartsWith($Name) -or $Name.StartsWith($cand))) { $dist = [Math]::Min($dist, 1) }
+        if ($dist -lt $bestDist) { $best = $cand; $bestDist = $dist }
+    }
+    Write-Host ''
+    Write-Bad (L "Perintah 'glowsh $Name' tidak dikenal." "Unknown command 'glowsh $Name'.")
+    if ($best -and $bestDist -le 2) {
+        $suggest = (@('glowsh', $best) + @($Rest | Where-Object { $_ })) -join ' '
+        Write-Host ('    ' + (L 'Mungkin maksud kamu: ' 'Did you mean: ')) -NoNewline
+        Write-Host $suggest -ForegroundColor Cyan
+    }
+    Write-Host ('    ' + (L 'Lihat semua perintah: glowsh help' 'See every command: glowsh help')) -ForegroundColor DarkGray
+    Write-Host ''
+}
+
 function Show-GlowshHelp {
     $t = $GlowshThemes[(Get-GlowshCurrentTheme)]
     Write-Host ''
@@ -3296,6 +3349,9 @@ if (-not $GlowshAsLibrary -and $MyInvocation.InvocationName -ne '.') {
             if ($feature -eq 'auto' -and $on) { Write-Host ('  ' + (L 'Jadwal: 05:00 Pagi, 15:00 Senja, 18:30 Neon.' 'Schedule: 05:00 Pagi, 15:00 Senja, 18:30 Neon.')) -ForegroundColor DarkGray }
             if ($feature -in 'greet', 'typo', 'guard', 'notify') { Write-Host ('  ' + (L 'Berlaku di tab terminal baru.' 'Takes effect in new terminal tabs.')) -ForegroundColor DarkGray }
         }
-        default { Show-GlowshHelp }
+        default {
+            if ($Command -in 'help', '--help', '-h', '/?', '?', 'bantuan') { Show-GlowshHelp }
+            else { Show-GlowshUnknownCommand $Command $Arguments }
+        }
     }
 }
