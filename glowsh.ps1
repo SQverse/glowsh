@@ -19,7 +19,7 @@
 #>
 
 # ============================================================ konfigurasi
-$GlowshVersion = '0.5.4'
+$GlowshVersion = '0.6.0'
 $GlowshRepoRaw = 'https://raw.githubusercontent.com/SQverse/glowsh/main'
 $GlowHome      = Join-Path $HOME '.glowsh'
 $BinDir        = Join-Path $GlowHome 'bin'
@@ -47,14 +47,14 @@ $WtTargets = [ordered]@{
 
 # Fitur yang bisa dinyalakan/dimatikan: nama = (default, deskripsi id, deskripsi en)
 $GlowshToggles = [ordered]@{
-    greet    = @($true,  'sapaan saat terminal dibuka', 'greeting when a terminal opens')
-    logo     = @($true,  'logo ASCII Glowsh di sapaan', 'Glowsh ASCII logo in the greeting')
-    sysinfo  = @($true,  'panel sistem di sapaan (RAM, disk, statistik hari ini)', 'system panel in the greeting (RAM, disk, today)')
-    calendar = @($true,  'kalender bulan ini + tanggal hijriah di sapaan', 'this month''s calendar + Hijri date in the greeting')
-    moon     = @($true,  'gambar fase bulan di kalender', 'moon phase drawing in the calendar')
-    sholat   = @($true,  'jadwal sholat di sapaan (atur: glowsh lokasi <kota>)', 'prayer times in the greeting (set: glowsh lokasi <city>)')
-    quote    = @($true,  'quote harian di sapaan (lucu, hidup, agama, diri)', 'daily quote in the greeting (fun, life, faith, growth)')
-    recent   = @($true,  'folder terakhir dibuka di sapaan (glowsh go)', 'recent folders in the greeting (glowsh go)')
+    greet    = @($true,  'sapaan saat terminal dibuka, ringkas atau lengkap', 'greeting when a terminal opens, compact or full')
+    logo     = @($true,  'logo GLOWSH di papan lengkap', 'GLOWSH logo on the full board')
+    sysinfo  = @($true,  'panel sistem di papan lengkap (RAM, disk, statistik hari ini)', 'system panel on the full board (RAM, disk, today)')
+    calendar = @($true,  'kalender di papan lengkap + tanggal hijriah', 'calendar on the full board + Hijri date')
+    moon     = @($true,  'fase bulan di sapaan & glowsh hijri', 'moon phase in the greeting & glowsh hijri')
+    sholat   = @($true,  'waktu sholat di sapaan (atur: glowsh lokasi <kota>)', 'prayer times in the greeting (set: glowsh lokasi <city>)')
+    quote    = @($true,  'quote harian di papan lengkap (lucu, hidup, agama, diri)', 'daily quote on the full board (fun, life, faith, growth)')
+    recent   = @($true,  'folder terakhir di papan lengkap (glowsh go)', 'recent folders on the full board (glowsh go)')
     auto     = @($false, 'tema mengikuti waktu: pagi > senja > neon', 'theme follows the time: pagi > senja > neon')
     seasonal = @($true,  'tema musiman: 17 Agustus, Ramadan, Tahun Baru', 'seasonal themes: Aug 17, Ramadan, New Year')
     notify   = @($true,  'notifikasi saat perintah lama selesai', 'notification when a long command finishes')
@@ -404,55 +404,6 @@ namespace GlowshSys {
     return $res
 }
 
-function Get-GlowshSysPanel($Pal, [string]$Icon) {
-    $e = [char]27; $r = "$e[0m"; $m = "$e[38;2;$($Pal.cm)m"
-    $lines = New-Object System.Collections.Generic.List[string]
-    $lbl = { param($t) $m + $t.PadRight(9) + $r }
-    $info = Get-GlowshSysInfo
-    if ($info.Os) { $lines.Add("$e[1m" + $info.Os + $r) }
-    if ($null -ne $info.Ram) { $lines.Add((& $lbl 'RAM') + (New-GlowshBar $info.Ram 12 $Pal) + ('{0,5}' -f ("$([int]$info.Ram)%"))) }
-    try {
-        $dv = New-Object IO.DriveInfo ($env:SystemDrive)
-        $used = 100 * (1 - [double]$dv.AvailableFreeSpace / [double]$dv.TotalSize)
-        $lines.Add((& $lbl ('Disk ' + $env:SystemDrive.TrimEnd(':'))) + (New-GlowshBar $used 12 $Pal) + ('{0,5}' -f ("$([int]$used)%")))
-    } catch {}
-    if ($null -ne $info.UptimeMs) {
-        $up = [TimeSpan]::FromMilliseconds($info.UptimeMs)
-        $upText = if ($up.Days -gt 0) { Get-GlowshText "$($up.Days) hari $($up.Hours) jam" "$($up.Days)d $($up.Hours)h" } else { Get-GlowshText "$($up.Hours) jam $($up.Minutes) mnt" "$($up.Hours)h $($up.Minutes)m" }
-        $lines.Add((& $lbl (Get-GlowshText 'Nyala' 'Uptime')) + $upText)
-    }
-    try {
-        $st = Get-GlowshTodayStats
-        $lines.Add((& $lbl (Get-GlowshText 'Hari ini' 'Today')) + "$e[38;2;$($Pal.c1)m$($st.Today)$r " + (Get-GlowshText 'perintah' 'commands') +
-            $(if ($st.Streak -gt 0) { "  $m" + (Get-GlowshText "streak $($st.Streak) hari" "$($st.Streak)-day streak") + $r } else { '' }))
-    } catch {}
-    return New-GlowshBox ($Icon + (Get-GlowshText 'sistem' 'system')) $lines.ToArray() $Pal
-}
-
-# Kalender masehi + gambar fase bulan di sampingnya + tanggal hijriah di bawahnya
-function Get-GlowshCalendarPanel($Pal, $Culture, [string]$Icon, [datetime]$Now, [bool]$Moon = $true, [int]$HijriOffset = 0, [bool]$AfterMaghrib = $false) {
-    $e = [char]27; $r = "$e[0m"
-    $grid = @(Get-GlowshMonthGrid $Pal $Now)
-    $lines = New-Object System.Collections.Generic.List[string]
-    $mi = Get-GlowshMoon $Now
-    if ($Moon) {
-        # gambar bulan disimpan per hari & per warna tema
-        $art = @(Get-GlowshCacheLines ('moon-' + $Now.ToString('yyyyMMdd') + '-' + ($Pal.bg + '-' + $Pal.cm).Replace(';', '_')) { Get-GlowshMoonArt $mi $Pal 8 18 })
-        for ($i = 0; $i -lt [Math]::Max($grid.Count, $art.Count); $i++) {
-            $left = if ($i -lt $grid.Count) { $grid[$i] } else { '' }
-            $right = if ($i -lt $art.Count) { $art[$i] } else { '' }
-            $lines.Add((Format-GlowshPad $left 20) + '   ' + $right)
-        }
-    } else { foreach ($g in $grid) { $lines.Add($g) } }
-    # Hari dalam kalender hijriah dimulai saat Maghrib
-    $hDate = $Now.Date.AddDays($HijriOffset + $(if ($AfterMaghrib) { 1 } else { 0 }))
-    $lines.Add("$e[38;2;$($Pal.c2)m" + (Get-GlowshHijriText $hDate) + $r)
-    $lines.Add("$e[38;2;$($Pal.cm)m" + $mi.Name + ' ' + [char]0x00B7 + ' ' + [int][Math]::Round($mi.Illum * 100) + '% ' + [char]0x00B7 + ' ' +
-        (Get-GlowshText ('hari ke-' + ([int][Math]::Floor($mi.Age) + 1)) ('day ' + ([int][Math]::Floor($mi.Age) + 1))) + $r)
-    $title = $Icon + $Culture.DateTimeFormat.GetMonthName($Now.Month) + ' ' + $Now.Year
-    return New-GlowshBox $title $lines.ToArray() $Pal 20
-}
-
 function Get-GlowshMonthGrid($Pal, [datetime]$Now) {
     $e = [char]27; $r = "$e[0m"
     $first = New-Object DateTime ($Now.Year, $Now.Month, 1)
@@ -694,21 +645,8 @@ function Get-GlowshGitBranch([string]$Dir) {
     return $null
 }
 
-function Get-GlowshRecentPanel($Pal, [string]$Icon) {
-    $e = [char]27; $r = "$e[0m"
-    $dirs = @(Get-GlowshRecentDirs 4)
-    if ($dirs.Count -eq 0) { return $null }
-    $lines = New-Object System.Collections.Generic.List[string]
-    for ($i = 0; $i -lt $dirs.Count; $i++) {
-        $br = Get-GlowshGitBranch $dirs[$i]
-        $lines.Add("$e[38;2;$($Pal.c1)m$($i + 1)$r  " + (Get-GlowshShortPath $dirs[$i] 22).PadRight(22) + $(if ($br) { "  $e[38;2;$($Pal.c2)m$br$r" } else { '' }))
-    }
-    $lines.Add("$e[38;2;$($Pal.cm)m" + (Get-GlowshText 'lompat: glowsh go 1' 'jump: glowsh go 1') + $r)
-    return New-GlowshBox ($Icon + (Get-GlowshText 'terakhir dibuka' 'recent')) $lines.ToArray() $Pal
-}
-
 # Susun blok-blok (logo, info, panel) mengalir ke kanan; pindah baris kalau tidak muat
-function Write-GlowshLayout($Blocks, [int]$Width, [int]$Margin = 2, [int]$Gap = 4) {
+function Write-GlowshLayout($Blocks, [int]$Width, [int]$Margin = 2, [int]$Gap = 3) {
     $rows = New-Object System.Collections.ArrayList
     $cur = New-Object System.Collections.ArrayList
     $x = $Margin
@@ -736,6 +674,198 @@ function Write-GlowshLayout($Blocks, [int]$Width, [int]$Margin = 2, [int]$Gap = 
             Write-Host $line.TrimEnd()
         }
     }
+}
+
+# ---------- sapaan: papan lengkap, atau tiga baris saja kalau dipilih (glowsh greet ringkas)
+function Get-GlowshGreetContext {
+    $now = Get-Date
+    $h = $now.Hour
+    $hello = if ($h -ge 4 -and $h -lt 11) { Get-GlowshText 'Selamat pagi' 'Good morning' }
+             elseif ($h -ge 11 -and $h -lt 15) { Get-GlowshText 'Selamat siang' 'Good afternoon' }
+             elseif ($h -ge 15 -and $h -lt 18) { Get-GlowshText 'Selamat sore' 'Good afternoon' }
+             else { Get-GlowshText 'Selamat malam' 'Good evening' }
+    # Warna dari tema aktif (ditulis glowsh saat ganti tema): aksen1;aksen2;redup;nama tema;merah;latar
+    $acc = @('#FF2E88', '#00F0FF', '#8A87B8', '', '#FF5F7E', '#101018')
+    try {
+        $saved = @(([IO.File]::ReadAllText((Join-Path $HOME '.glowsh\accent.txt'))).Trim() -split ';')
+        for ($i = 0; $i -lt [Math]::Min($saved.Count, 6); $i++) { if ($saved[$i] -or $i -eq 3) { $acc[$i] = $saved[$i] } }
+    } catch {}
+    $name = [string](Get-GlowshSetting 'name' $env:USERNAME)
+    if (-not $name.Trim()) { $name = $env:USERNAME }
+    $season = $null
+    if (Get-GlowshSetting 'seasonal' $true) {
+        $season = switch (Get-GlowshSeason $now) {
+            'merdeka'   { Get-GlowshText 'Dirgahayu Republik Indonesia! Merdeka!' 'Happy Indonesian Independence Day! Merdeka!' }
+            'ramadan'   { Get-GlowshText 'Selamat menunaikan ibadah puasa Ramadan.' 'Ramadan Kareem!' }
+            'tahunbaru' { Get-GlowshText 'Selamat Tahun Baru!' 'Happy New Year!' }
+        }
+    }
+    return @{ Now = $now; Hello = $hello; Name = $name; Accent = $acc; Season = $season
+              Pal = ConvertTo-GlowshPal $acc[0] $acc[1] $acc[2] $acc[4] $acc[5]
+              Culture = [Globalization.CultureInfo]::GetCultureInfo($(if ($GlowshLang -eq 'en') { 'en-US' } else { 'id-ID' })) }
+}
+
+function Get-GlowshCompactLines($Context) {
+    $e = [char]27; $r = "$e[0m"; $pal = $Context.Pal; $m = "$e[38;2;$($pal.cm)m"
+    $dot = ' ' + [char]0x00B7 + ' '
+    $first = "$e[1;38;2;$($pal.c1)m$($Context.Hello), $($Context.Name)$r"
+    $second = $Context.Now.ToString($(if ($GlowshLang -eq 'en') { 'dddd, MMMM d' } else { 'dddd, d MMMM' }), $Context.Culture)
+    $third = $null
+    $loc = Get-GlowshSetting 'location' $null
+    if ($loc -and $null -ne $loc.lat -and (Get-GlowshSetting 'sholat' $true)) {
+        $next = $null; $hijri = $Context.Now.Date.AddDays([int](Get-GlowshSetting 'hijriOffset' 0))
+        foreach ($day in 0, 1) {
+            foreach ($t in (Get-GlowshPrayerTimesCached ([double]$loc.lat) ([double]$loc.lon) $Context.Now.AddDays($day))) {
+                if ($day -eq 0 -and $t.Key -eq 'maghrib' -and $Context.Now -ge $t.Time) { $hijri = $hijri.AddDays(1) }   # hari hijriah berganti saat Maghrib
+                if (-not $next -and $t.Main -and $t.Time -gt $Context.Now) { $next = $t }
+            }
+            if ($next) { break }
+        }
+        if (Get-GlowshSetting 'calendar' $true) { $second += $dot + (Get-GlowshHijriText $hijri) }
+        $left = Format-GlowshCountdown ($next.Time - $Context.Now)
+        $third = "$e[38;2;$($pal.c2)m" + (Get-GlowshText $next.Id $next.En) + ' ' + $next.Time.ToString('HH:mm') + "$r$m$dot" + (Get-GlowshText "$left lagi" "in $left") + $r
+    }
+    if ($Context.Season) { $third = "$e[38;2;$($pal.c2)m$($Context.Season)$r" + $(if ($third) { "$m$dot$r" + $third } else { '' }) }
+    $first; "$m$second$r"
+    if ($third) { $third }
+}
+
+function Show-GlowshGreeting {
+    if ([string](Get-GlowshSetting 'greetStyle' 'lengkap') -ne 'ringkas') { Show-GlowshDashboard; return }
+    Write-Host ''
+    foreach ($line in (Get-GlowshCompactLines (Get-GlowshGreetContext))) { Write-Host "  $line" }
+    Write-Host ''
+}
+
+# Papan lengkap. Semua kolom selebar 26 karakter dengan jarak 3, jadi sapaan di sebelah logo
+# jatuh tepat di atas kolom ketiga dan barisnya tetap lurus saat jendela menyempit.
+function Get-GlowshPrayerColumn($Pal, $Loc, [datetime]$Now, $Times) {
+    $e = [char]27; $r = "$e[0m"; $m = "$e[38;2;$($Pal.cm)m"
+    "$e[1m" + (Get-GlowshText 'Sholat' 'Prayer') + $r + $(if ($Times) { "  $m$($Loc.name)$r" })
+    if (-not $Times) { "$m" + (Get-GlowshText 'Atur kotamu dulu:' 'Set your city first:') + $r; "$e[38;2;$($Pal.c1)mglowsh lokasi Jakarta$r"; return }
+    $main = @($Times | Where-Object { $_.Main })
+    $next = $main | Where-Object { $_.Time -gt $Now } | Select-Object -First 1
+    foreach ($t in $main) {
+        $row = (Get-GlowshText $t.Id $t.En).PadRight(9) + $t.Time.ToString('HH:mm')
+        if ($next -and $t.Key -eq $next.Key) { "$e[1;38;2;$($Pal.c1)m$row$r  $m" + (Format-GlowshCountdown ($t.Time - $Now)) + $r }
+        elseif ($t.Time -le $Now) { "$m$row$r" } else { $row }
+    }
+}
+
+function Get-GlowshSystemColumn($Pal) {
+    $e = [char]27; $r = "$e[0m"; $m = "$e[38;2;$($Pal.cm)m"
+    $row = { param($label, $value) $m + $label.PadRight(9) + $r + $value }
+    $bar = { param($pct) (New-GlowshBar $pct 10 $Pal) + ('{0,5}' -f "$([int]$pct)%") }
+    "$e[1m" + (Get-GlowshText 'Sistem' 'System') + $r
+    $info = Get-GlowshSysInfo
+    if ($null -ne $info.Ram) { & $row 'RAM' (& $bar $info.Ram) }
+    try {
+        $drive = New-Object IO.DriveInfo ($env:SystemDrive)
+        & $row ('Disk ' + $env:SystemDrive.TrimEnd(':')) (& $bar (100 * (1 - [double]$drive.AvailableFreeSpace / [double]$drive.TotalSize)))
+    } catch {}
+    if ($null -ne $info.UptimeMs) {
+        $up = [TimeSpan]::FromMilliseconds($info.UptimeMs)
+        & $row (Get-GlowshText 'Nyala' 'Uptime') $(if ($up.Days -gt 0) { Get-GlowshText "$($up.Days) hari $($up.Hours) jam" "$($up.Days)d $($up.Hours)h" } else { Get-GlowshText "$($up.Hours) jam $($up.Minutes) mnt" "$($up.Hours)h $($up.Minutes)m" })
+    }
+    try {
+        $st = Get-GlowshTodayStats
+        & $row (Get-GlowshText 'Hari ini' 'Today') ("$($st.Today) " + (Get-GlowshText 'perintah' $(if ($st.Today -eq 1) { 'command' } else { 'commands' })))
+        if ($st.Streak -gt 0) { & $row 'Streak' ("$($st.Streak) " + (Get-GlowshText 'hari' $(if ($st.Streak -eq 1) { 'day' } else { 'days' }))) }
+    } catch {}
+}
+
+function Get-GlowshRecentColumn($Pal) {
+    $e = [char]27; $r = "$e[0m"; $m = "$e[38;2;$($Pal.cm)m"
+    $dirs = @(Get-GlowshRecentDirs 5)
+    if ($dirs.Count -eq 0) { return }
+    "$e[1m" + (Get-GlowshText 'Folder' 'Folders') + "$r  ${m}glowsh go 1$r"
+    for ($i = 0; $i -lt $dirs.Count; $i++) {
+        $path = Get-GlowshShortPath $dirs[$i] 23
+        $branch = [string](Get-GlowshGitBranch $dirs[$i])
+        $room = 21 - $path.Length
+        if ($branch.Length -gt $room) { $branch = if ($room -ge 4) { $branch.Substring(0, $room - 1) + [char]0x2026 } else { '' } }
+        "$m$($i + 1)$r  $path  $m$branch$r"
+    }
+}
+
+function Show-GlowshDashboard {
+    $context = Get-GlowshGreetContext
+    $now = $context.Now; $pal = $context.Pal
+    $e = [char]27; $r = "$e[0m"; $m = "$e[38;2;$($pal.cm)m"; $dot = ' ' + [char]0x00B7 + ' '
+    $width = 80
+    try { $width = $Host.UI.RawUI.WindowSize.Width } catch {}
+    Write-Host ''
+    if ($width -lt 58) {   # terlalu sempit untuk dua kolom
+        foreach ($line in (Get-GlowshCompactLines $context)) { Write-Host "  $line" }
+        Write-Host ''
+        return
+    }
+
+    # Jadwal hari ini juga menentukan tanggal hijriah, yang berganti saat Maghrib
+    $loc = Get-GlowshSetting 'location' $null
+    $times = $null
+    $hijri = $now.Date.AddDays([int](Get-GlowshSetting 'hijriOffset' 0))
+    if ($loc -and $null -ne $loc.lat) {
+        try {
+            $times = @(Get-GlowshPrayerTimesCached ([double]$loc.lat) ([double]$loc.lon) $now)
+            if ($now -ge ($times | Where-Object { $_.Key -eq 'maghrib' }).Time) { $hijri = $hijri.AddDays(1) }
+        } catch {}
+    }
+
+    $about = New-Object System.Collections.Generic.List[string]
+    $about.Add("$e[1;38;2;$($pal.c1)m$($context.Hello), $($context.Name)$r")
+    $about.Add($now.ToString($(if ($GlowshLang -eq 'en') { 'dddd, MMMM d, yyyy' } else { 'dddd, d MMMM yyyy' }), $context.Culture))
+    if (Get-GlowshSetting 'calendar' $true) {
+        $line = Get-GlowshHijriText $hijri
+        if (Get-GlowshSetting 'moon' $true) {
+            $moon = Get-GlowshMoon $now
+            # Nerd Font punya 28 gambar fase bulan berurutan, mulai dari bulan baru
+            $glyph = if ($env:WT_SESSION -or $env:TERM_PROGRAM) { [string][char](0xE38D + [int][Math]::Round($moon.Age / 29.530588853 * 28) % 28) + ' ' } else { '' }
+            $line += $dot + $glyph + $moon.Name
+        }
+        $about.Add("$m$line$r")
+    }
+    $last = @()
+    try {
+        Add-Type -AssemblyName System.Windows.Forms
+        $power = [System.Windows.Forms.SystemInformation]::PowerStatus
+        if ($power.BatteryChargeStatus.ToString() -notmatch 'NoSystemBattery|Unknown') {
+            $last += (Get-GlowshText 'Baterai ' 'Battery ') + [int]($power.BatteryLifePercent * 100) + '%' + $(if ($power.PowerLineStatus.ToString() -eq 'Online') { Get-GlowshText ' (dicas)' ' (charging)' })
+        }
+    } catch {}
+    if ($context.Accent[3]) { $last += (Get-GlowshText 'Tema ' 'Theme ') + $context.Accent[3] }
+    if ($last) { $about.Add($m + ($last -join $dot) + $r) }
+    if ($context.Season) { $about.Add("$e[38;2;$($pal.c2)m$($context.Season)$r") }
+
+    $head = @()
+    if (Get-GlowshSetting 'logo' $true) {
+        # Logo hanya bergantung pada warna tema, jadi disimpan di cache dan tidak digambar ulang tiap tab
+        $logo = @(Get-GlowshCacheLines ('logo-' + ($pal.c1 + '-' + $pal.c2).Replace(';', '_')) { Get-GlowshLogo $pal })
+        $head += @{ Lines = $logo; W = 55; Center = $false }
+    }
+    $wide = 0; foreach ($line in $about) { $wide = [Math]::Max($wide, (Get-GlowshVisibleLength $line)) }
+    $head += @{ Lines = $about.ToArray(); W = $wide; Center = $true }
+    Write-GlowshLayout $head $width
+
+    $columns = @()
+    if (Get-GlowshSetting 'sholat' $true) { try { $columns += ,@(Get-GlowshPrayerColumn $pal $loc $now $times) } catch {} }
+    if (Get-GlowshSetting 'calendar' $true) {
+        try { $columns += ,(@("$e[1m" + $context.Culture.DateTimeFormat.GetMonthName($now.Month) + $r) + @(Get-GlowshMonthGrid $pal $now)) } catch {}
+    }
+    if (Get-GlowshSetting 'sysinfo' $true) { try { $columns += ,@(Get-GlowshSystemColumn $pal) } catch {} }
+    if (Get-GlowshSetting 'recent' $true) { try { $columns += ,@(Get-GlowshRecentColumn $pal) } catch {} }
+    $columns = @($columns | Where-Object { $_.Count } | ForEach-Object { @{ Lines = $_; W = 26; Center = $false } })
+    if ($columns) { Write-Host ''; Write-GlowshLayout $columns $width }
+
+    if (Get-GlowshSetting 'quote' $true) {
+        try {
+            # mode "harian": quote sama sepanjang hari; mode "acak": ganti setiap kali papan ditampilkan
+            $quote = Get-GlowshQuote (Get-GlowshQuoteKinds (Get-GlowshSetting 'quoteKinds' $null)) -Random:([string](Get-GlowshSetting 'quoteMode' 'harian') -eq 'acak')
+            Write-Host ''
+            foreach ($line in (Split-GlowshWrap ('"' + $quote.Text + '" ' + $quote.Source) ([Math]::Min($width, 116) - 4))) { Write-Host "  $e[3m$m$line$r" }
+        } catch {}
+    }
+    Write-Host ''
 }
 
 function Format-GlowshDuration([TimeSpan]$T) {
@@ -791,6 +921,13 @@ function Get-GlowshSettingValue([string]$Name) {
     if ($null -ne $c.$Name) { return $c.$Name }
     if ($GlowshToggles.Contains($Name)) { return $GlowshToggles[$Name][0] }
     return $null
+}
+
+# Nama yang sama dengan di shell.ps1, dipakai oleh kode bersama
+function Get-GlowshSetting([string]$Name, $Default) {
+    $value = (Get-GlowshConfig).$Name
+    if ($null -ne $value) { return $value }
+    return $Default
 }
 
 # Bahasa: dari config, kalau belum ada tebak dari pengaturan Windows
@@ -1273,125 +1410,7 @@ $null = Register-EngineEvent -SourceIdentifier PowerShell.OnIdle -MaxTriggerCoun
 }
 try { Set-PSReadLineOption -PredictionSource History -PredictionViewStyle ListView -ErrorAction Stop } catch {}
 
-if (Get-GlowshSetting 'greet' $true) {
-    # Semua variabel sementara diawali "__gr" supaya mudah dibersihkan di akhir
-    try {
-        $__grNow = Get-Date
-        $__grH = $__grNow.Hour
-        $__grGreet = if ($__grH -ge 4 -and $__grH -lt 11) { Get-GlowshText 'Selamat pagi' 'Good morning' }
-                     elseif ($__grH -ge 11 -and $__grH -lt 15) { Get-GlowshText 'Selamat siang' 'Good afternoon' }
-                     elseif ($__grH -ge 15 -and $__grH -lt 18) { Get-GlowshText 'Selamat sore' 'Good afternoon' }
-                     else { Get-GlowshText 'Selamat malam' 'Good evening' }
-        $__grCulture = [Globalization.CultureInfo]::GetCultureInfo($(if ($GlowshLang -eq 'en') { 'en-US' } else { 'id-ID' }))
-
-        # Warna dari tema aktif (ditulis glowsh saat ganti tema): aksen1;aksen2;redup;nama tema;merah;latar
-        $__grAcc = @('#FF2E88', '#00F0FF', '#8A87B8', '', '#FF5F7E', '#101018')
-        try {
-            $__grF = @(([IO.File]::ReadAllText((Join-Path $GlowshHome 'accent.txt'))).Trim() -split ';')
-            for ($__grI = 0; $__grI -lt [Math]::Min($__grF.Count, 6); $__grI++) { if ($__grF[$__grI] -or $__grI -eq 3) { $__grAcc[$__grI] = $__grF[$__grI] } }
-        } catch {}
-        $__grE = [char]27
-        $__grPal = ConvertTo-GlowshPal $__grAcc[0] $__grAcc[1] $__grAcc[2] $__grAcc[4] $__grAcc[5]
-        $__grP1 = $__grPal.P1; $__grP2 = $__grPal.P2
-        $__grC1 = $__grPal.c1; $__grC2 = $__grPal.c2; $__grCm = $__grPal.cm
-        # Ikon Nerd Font hanya di terminal modern (di jendela klasik jadi kotak)
-        $__grIc = { param($code) if ($env:WT_SESSION -or $env:TERM_PROGRAM) { [string][char]$code + ' ' } else { '' } }
-
-        $__grIcon = ''
-        if ($env:WT_SESSION) { $__grIcon = [string][char]$(if ($__grH -ge 6 -and $__grH -lt 18) { 0xF185 } else { 0xF186 }) + ' ' }
-        $__grName = [string](Get-GlowshSetting 'name' $env:USERNAME)
-        if (-not $__grName.Trim()) { $__grName = $env:USERNAME }
-        $__grLines = @("$__grE[1;38;2;${__grC1}m$__grIcon$__grGreet, $__grName!$__grE[0m")
-        $__grLines += "$__grE[38;2;${__grCm}m$($__grNow.ToString('dddd, d MMMM yyyy', $__grCulture))$__grE[0m"
-        try {
-            Add-Type -AssemblyName System.Windows.Forms
-            $__grPs = [System.Windows.Forms.SystemInformation]::PowerStatus
-            if ($__grPs.BatteryChargeStatus.ToString() -notmatch 'NoSystemBattery|Unknown') {
-                $__grBat = (Get-GlowshText 'baterai ' 'battery ') + [int]($__grPs.BatteryLifePercent * 100) + '%'
-                if ($__grPs.PowerLineStatus.ToString() -eq 'Online') { $__grBat += (Get-GlowshText ' (dicas)' ' (charging)') }
-                $__grLines += "$__grE[38;2;${__grCm}m$__grBat$__grE[0m"
-            }
-        } catch {}
-        if ($__grAcc[3]) { $__grLines += "$__grE[38;2;${__grCm}m" + (Get-GlowshText 'tema ' 'theme ') + "$__grE[38;2;${__grC2}m$($__grAcc[3])$__grE[0m" }
-        $__grSeason = Get-GlowshSeason $__grNow
-        $__grSeasonText = @{
-            merdeka   = @('Dirgahayu Republik Indonesia! Merdeka!', 'Happy Indonesian Independence Day! Merdeka!')
-            ramadan   = @('Selamat menunaikan ibadah puasa Ramadan.', 'Ramadan Kareem!')
-            tahunbaru = @('Selamat Tahun Baru!', 'Happy New Year!')
-        }
-        if ($__grSeason -and (Get-GlowshSetting 'seasonal' $true)) {
-            $__grLines += "$__grE[1;38;2;${__grC2}m" + (Get-GlowshText $__grSeasonText[$__grSeason][0] $__grSeasonText[$__grSeason][1]) + "$__grE[0m"
-        }
-
-        $__grWidth = 80
-        try { $__grWidth = $Host.UI.RawUI.WindowSize.Width } catch {}
-        Write-Host ''
-        $__grLogo = $null
-        if ((Get-GlowshSetting 'logo' $true) -and $__grWidth -ge 58) {
-            # Logo hanya bergantung pada warna tema, jadi disimpan di cache dan tidak digambar ulang tiap tab
-            $__grLogo = @(Get-GlowshCacheLines ('logo-' + ($__grPal.c1 + '-' + $__grPal.c2).Replace(';', '_')) { Get-GlowshLogo $__grPal })
-        }
-        if ($__grWidth -ge 58) {
-            # Blok-blok sapaan, disusun otomatis sesuai lebar jendela
-            $__grBlocks = New-Object System.Collections.ArrayList
-            if ($__grLogo) { [void]$__grBlocks.Add(@{ Lines = @($__grLogo); W = 52; Center = $false }) }
-            $__grInfoW = 0; foreach ($__grL in $__grLines) { $__grInfoW = [Math]::Max($__grInfoW, (Get-GlowshVisibleLength $__grL)) }
-            [void]$__grBlocks.Add(@{ Lines = @($__grLines); W = $__grInfoW; Center = $true })
-            $__grPanels = @()
-            if (Get-GlowshSetting 'sysinfo' $true) { try { $__grPanels += ,@(Get-GlowshSysPanel $__grPal (& $__grIc 0xF2DB)) } catch {} }
-            $__grLoc = Get-GlowshSetting 'location' $null
-            $__grAfterMaghrib = $false
-            $__grTimes = $null
-            if ($__grLoc -and $null -ne $__grLoc.lat) {
-                # Dihitung sekali, dipakai panel sholat & penentuan tanggal hijriah (berganti saat Maghrib)
-                try {
-                    $__grTimes = @(Get-GlowshPrayerTimesCached ([double]$__grLoc.lat) ([double]$__grLoc.lon) $__grNow)
-                    foreach ($__grPt in $__grTimes) { if ($__grPt.Key -eq 'maghrib') { $__grAfterMaghrib = ($__grNow -ge $__grPt.Time) } }
-                } catch {}
-            }
-            if (Get-GlowshSetting 'sholat' $true) { try { $__grPanels += ,@(Get-GlowshPrayerPanel $__grPal $__grLoc (& $__grIc 0xF017) $__grNow $__grTimes) } catch {} }
-            if (Get-GlowshSetting 'calendar' $true) {
-                try {
-                    $__grPanels += ,@(Get-GlowshCalendarPanel $__grPal $__grCulture (& $__grIc 0xF073) $__grNow ([bool](Get-GlowshSetting 'moon' $true)) ([int](Get-GlowshSetting 'hijriOffset' 0)) $__grAfterMaghrib)
-                } catch {}
-            }
-            if (Get-GlowshSetting 'quote' $true) {
-                try {
-                    # mode "harian": quote sama sepanjang hari; mode "acak": ganti setiap kali terminal dibuka
-                    $__grQ = Get-GlowshQuote (Get-GlowshQuoteKinds (Get-GlowshSetting 'quoteKinds' $null)) -Random:([string](Get-GlowshSetting 'quoteMode' 'harian') -eq 'acak')
-                    $__grPanels += ,@(Get-GlowshQuotePanel $__grPal $__grQ (& $__grIc 0xF10D) 40)
-                } catch {}
-            }
-            if (Get-GlowshSetting 'recent' $true) { try { $__grRp = Get-GlowshRecentPanel $__grPal (& $__grIc 0xF07C); if ($__grRp) { $__grPanels += ,@($__grRp) } } catch {} }
-            foreach ($__grPn in $__grPanels) { [void]$__grBlocks.Add(@{ Lines = $__grPn; W = (Get-GlowshVisibleLength $__grPn[0]); Center = $false }) }
-            Write-GlowshLayout $__grBlocks $__grWidth
-        } else {
-            # Versi ringkas (logo dimatikan atau jendela terlalu sempit)
-            Write-Host ('  ' + $__grLines[0] + "$__grE[38;2;${__grCm}m   " + ((@($__grLines | Select-Object -Skip 1) | ForEach-Object { $_ -replace "$([char]27)\[[0-9;]*m", '' }) -join '  |  ') + "$__grE[0m")
-        }
-        $__grTips = @(
-            @('ketik "glowsh theme" untuk ganti tema dengan preview', 'type "glowsh theme" to switch themes with a preview'),
-            @('"glowsh wallpaper" membuat tema dari wallpaper kamu', '"glowsh wallpaper" builds a theme from your wallpaper'),
-            @('"glowsh explain <perintah>" menjelaskan arti sebuah perintah', '"glowsh explain <command>" explains what a command does'),
-            @('"glowsh auto on" membuat tema berganti mengikuti waktu', '"glowsh auto on" makes the theme follow the time of day'),
-            @('"glowsh share" menghasilkan kode untuk berbagi tema', '"glowsh share" gives you a code to share your theme'),
-            @('ada yang aneh? jalankan "glowsh doctor"', 'something looks off? run "glowsh doctor"'),
-            @('tekan panah kanan untuk menerima saran perintah', 'press the right arrow to accept a command suggestion'),
-            @('matikan sapaan ini dengan "glowsh greet off"', 'turn this greeting off with "glowsh greet off"'),
-            @('"glowsh wrapped" menampilkan rekap tahunan terminal kamu', '"glowsh wrapped" shows your year in the terminal'),
-            @('error? ketik "glowsh why" untuk penjelasan & solusinya', 'got an error? type "glowsh why" for an explanation & fix'),
-            @('logo ini bisa dimatikan dengan "glowsh logo off"', 'turn this logo off with "glowsh logo off"'),
-            @('"glowsh go 1" lompat ke folder yang terakhir kamu buka', '"glowsh go 1" jumps to the folder you opened last'),
-            @('"glowsh quote agama" menampilkan quote dari kategori tertentu', '"glowsh quote faith" shows a quote from one category'),
-            @('panel bisa dimatikan satu-satu: glowsh calendar off', 'turn panels off one by one: glowsh calendar off')
-        )
-        $__grTip = $__grTips[(Get-Random -Maximum $__grTips.Count)]
-        Write-Host ''
-        Write-Host ("  $__grE[38;2;${__grCm}mTip: " + (Get-GlowshText $__grTip[0] $__grTip[1]) + "$__grE[0m")
-        Write-Host ''
-    } catch {}
-    Get-Variable -Name '__gr*' -ErrorAction SilentlyContinue | Remove-Variable -ErrorAction SilentlyContinue
-}
+if (Get-GlowshSetting 'greet' $true) { try { Show-GlowshGreeting } catch {} }
 '@
 
 # ============================================================ helper tampilan
@@ -3032,7 +3051,7 @@ function Get-GlowshCommandDistance([string]$From, [string]$To) {
 
 function Show-GlowshUnknownCommand([string]$Name, [string[]]$Rest) {
     $known = @('theme', 'wallpaper', 'share', 'import', 'explain', 'why', 'wrapped', 'browse', 'submit', 'doctor', 'settings',
-               'lang', 'name', 'quote', 'go', 'lokasi', 'location', 'sholat', 'prayer', 'hijri', 'update', 'uninstall', 'version') + @($GlowshToggles.Keys)
+               'lang', 'name', 'quote', 'go', 'lokasi', 'location', 'sholat', 'prayer', 'hijri', 'dashboard', 'update', 'uninstall', 'version') + @($GlowshToggles.Keys)
     $best = $null; $bestDist = 99
     foreach ($cand in $known) {
         $dist = Get-GlowshCommandDistance $Name $cand
@@ -3071,6 +3090,8 @@ function Show-GlowshHelp {
         @('glowsh wrapped [tahun]',    'rekap tahunan terminal kamu',          'your year in the terminal'),
         @('glowsh browse',             'galeri tema komunitas',                'community theme gallery'),
         @("glowsh submit [$nm]",       'kirim temamu ke galeri',               'share your theme with the gallery'),
+        @('glowsh dashboard',          'papan lengkap: sistem, sholat, kalender', 'the full board: system, prayer, calendar'),
+        @((L 'glowsh greet ringkas' 'glowsh greet compact'), 'sapaan tiga baris saja (kembali: lengkap)', 'a three-line greeting only (back: full)'),
         @('glowsh doctor',             'cek & perbaiki masalah tampilan',      'diagnose & fix display problems'),
         @('glowsh settings',           'lihat & ubah fitur (on/off)',          'view & toggle features'),
         @("glowsh name <$nm>",         'ganti nama di prompt & sapaan',        'set the name in your prompt & greeting'),
@@ -3088,6 +3109,24 @@ function Show-GlowshHelp {
         Write-Host ('    {0,-27}' -f $r[0]) -NoNewline -ForegroundColor Cyan
         Write-Host (L $r[1] $r[2])
     }
+    Write-Host ''
+    $tips = @(
+        @('ketik "glowsh theme" untuk ganti tema dengan preview', 'type "glowsh theme" to switch themes with a preview'),
+        @('"glowsh wallpaper" membuat tema dari wallpaper kamu', '"glowsh wallpaper" builds a theme from your wallpaper'),
+        @('"glowsh explain <perintah>" menjelaskan arti sebuah perintah', '"glowsh explain <command>" explains what a command does'),
+        @('"glowsh auto on" membuat tema berganti mengikuti waktu', '"glowsh auto on" makes the theme follow the time of day'),
+        @('"glowsh share" menghasilkan kode untuk berbagi tema', '"glowsh share" gives you a code to share your theme'),
+        @('ada yang aneh? jalankan "glowsh doctor"', 'something looks off? run "glowsh doctor"'),
+        @('tekan panah kanan untuk menerima saran perintah', 'press the right arrow to accept a command suggestion'),
+        @('"glowsh wrapped" menampilkan rekap tahunan terminal kamu', '"glowsh wrapped" shows your year in the terminal'),
+        @('error? ketik "glowsh why" untuk penjelasan & solusinya', 'got an error? type "glowsh why" for an explanation & fix'),
+        @('logo di sapaan bisa dimatikan dengan "glowsh logo off"', 'turn the greeting logo off with "glowsh logo off"'),
+        @('"glowsh go 1" lompat ke folder yang terakhir kamu buka', '"glowsh go 1" jumps to the folder you opened last'),
+        @('"glowsh quote agama" menampilkan quote dari kategori tertentu', '"glowsh quote faith" shows a quote from one category'),
+        @('kolom di sapaan bisa dimatikan satu-satu: glowsh calendar off', 'turn greeting columns off one by one: glowsh calendar off')
+    )
+    $tip = Get-Random -InputObject (0..($tips.Count - 1))
+    Write-Host ('  Tip: ' + (L $tips[$tip][0] $tips[$tip][1])) -ForegroundColor DarkGray
     Write-Host ''
 }
 
@@ -3298,6 +3337,13 @@ if (-not $GlowshAsLibrary -and $MyInvocation.InvocationName -ne '.') {
             $hOff = [int](Get-GlowshSettingValue 'hijriOffset')
             Write-Host ''
             Write-Host ('  ' + (Get-GlowshHijriText ((Get-Date).Date.AddDays($hOff)))) -ForegroundColor Cyan
+            if (Get-GlowshSettingValue 'moon') {
+                $moon = Get-GlowshMoon (Get-Date)
+                Write-Host ('  ' + $moon.Name + ', ' + [int][Math]::Round($moon.Illum * 100) + '%')
+                Write-Host ''
+                foreach ($line in (Get-GlowshMoonArt $moon (Get-GlowshGreetContext).Pal)) { Write-Host "  $line" }
+                Write-Host ''
+            }
             Write-Host ('  ' + (L 'Dihitung dengan kalender Umm al-Qura. Kalau beda dengan penetapan di Indonesia, koreksi dengan: glowsh hijri +1 atau -1' 'Uses the Umm al-Qura calendar. If it differs from your local announcement, correct it with: glowsh hijri +1 or -1')) -ForegroundColor DarkGray
             Write-Host ''
         }
@@ -3393,6 +3439,7 @@ if (-not $GlowshAsLibrary -and $MyInvocation.InvocationName -ne '.') {
             if (-not $id) { Write-Bad (L "Tema '$arg1' tidak ada." "Theme '$arg1' does not exist."); break }
             Submit-GlowshTheme $id
         }
+        { $_ -in 'dashboard', 'dasbor', 'papan' } { Show-GlowshDashboard }
         'doctor' { Invoke-GlowshDoctor }
         'sync' { Invoke-GlowshSync }
         'settings' { Show-GlowshSettings }
@@ -3431,6 +3478,13 @@ if (-not $GlowshAsLibrary -and $MyInvocation.InvocationName -ne '.') {
         { $_ -in 'version', '--version', '-v' } { Write-Host "Glowsh $GlowshVersion" }
         { $GlowshToggles.Contains($_) } {
             $feature = $Command
+            $greetStyle = @{ ringkas = 'ringkas'; compact = 'ringkas'; lengkap = 'lengkap'; full = 'lengkap' }[$arg1]
+            if ($feature -eq 'greet' -and $greetStyle) {
+                Set-GlowshConfigValue 'greet' $true
+                Set-GlowshConfigValue 'greetStyle' $greetStyle
+                Write-Ok $(if ($greetStyle -eq 'ringkas') { L 'Terminal baru dibuka dengan sapaan singkat.' 'New terminals open with a short greeting.' } else { L 'Terminal baru dibuka dengan papan lengkap.' 'New terminals open with the full board.' })
+                break
+            }
             if ($feature -eq 'notify' -and $arg1 -eq 'test') {
                 Write-Ok (L 'Mengirim notifikasi uji...' 'Sending a test notification...')
                 Send-GlowshToast (L 'Glowsh: notifikasi berfungsi!' 'Glowsh: notifications work!') (L 'Kamu akan dapat notifikasi seperti ini saat perintah lama selesai.' 'You will get one of these when a long command finishes.')
@@ -3447,6 +3501,7 @@ if (-not $GlowshAsLibrary -and $MyInvocation.InvocationName -ne '.') {
                 $on = [bool](Get-GlowshSettingValue $feature)
                 Write-Host ("  $feature = " + $(if ($on) { 'on' } else { 'off' }) + '   (' + (L $GlowshToggles[$feature][1] $GlowshToggles[$feature][2]) + ')')
                 Write-Host ('  ' + (L "Ubah: glowsh $feature on|off" "Change: glowsh $feature on|off")) -ForegroundColor DarkGray
+                if ($feature -eq 'greet') { Write-Host ('  ' + (L 'Isi: glowsh greet ringkas|lengkap' 'Content: glowsh greet compact|full')) -ForegroundColor DarkGray }
                 break
             }
             $on = $arg1 -eq 'on'

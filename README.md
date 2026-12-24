@@ -98,24 +98,27 @@ When a command runs for 30 seconds or more, you get a Windows notification such 
 
 ### 👋 A greeting dashboard
 
-Every new terminal opens with a block-letter **GLOWSH logo** in your theme's gradient, plus panels that arrange themselves to fit the window:
+Every new terminal opens with a block-letter **GLOWSH logo** in your theme's gradient, then one row of borderless columns that line up and adapt to the window width:
 
-- **System**: Windows version, RAM and disk bars, uptime, and today's command count and streak
-- **Prayer times** for your city (Indonesian Ministry of Religious Affairs method: Fajr 20°, Isha 18°, 2-minute safety margin), with the next prayer highlighted and a countdown, calculated offline
-- **Calendar**: this month, today highlighted, Sundays and fixed national holidays in red, the **Hijri date** (rolls over at Maghrib) and a **moon drawing** that follows today's phase
-- **Quote of the day** in four categories: *fun* (dev humor), *life*, *faith*, *growth*
+- **Next to the logo**: greeting, date, **Hijri date** (changes at Maghrib), moon phase, battery, and theme
+- **Prayer times** for your city (Indonesian Ministry of Religious Affairs method), the next one highlighted with a countdown, calculated offline
+- **This month's calendar**, with Sundays and fixed-date Indonesian holidays in red
+- **System**: RAM, disk, uptime, commands today, and your streak
 - **Recent folders** with their git branch; jump back with `glowsh go 1`
+- **A daily quote** from 4 categories: *fun* (programmer humor), *life*, *faith*, and *growth*
 
 ```powershell
+glowsh dashboard             # show this board any time
+glowsh greet compact         # a three-line greeting only (back: glowsh greet full)
 glowsh lokasi Bandung        # your city for prayer times (or: glowsh lokasi -6.91 107.61 Home)
 glowsh sholat                # today's prayer times
 glowsh hijri +1              # shift the Hijri date if your local announcement differs
 glowsh name Abid             # the name in your prompt & greeting
 glowsh quote faith           # a random quote from one category
 glowsh quote kinds fun,life  # which categories the daily quote uses
-glowsh quote mode random     # a new quote every time a terminal opens (default: daily)
+glowsh quote mode random     # a new quote every time the board opens (default: daily)
 glowsh go                    # list recent folders, then: glowsh go 2 / glowsh go web
-glowsh calendar off          # every panel can be turned off: logo, sysinfo, calendar, quote, recent
+glowsh calendar off          # every part can be turned off: logo, sholat, calendar, moon, sysinfo, recent, quote
 ```
 
 ### 🩺 Glowsh Doctor
@@ -179,6 +182,7 @@ The whole interface speaks **English** and **Bahasa Indonesia**. Switch anytime 
 | `glowsh go [number\|name]` | jump to a recently visited folder |
 | `glowsh lokasi <city>` · `glowsh sholat` | set your location / show today's prayer times |
 | `glowsh hijri [+1\|-1\|0]` | Hijri date and correction |
+| `glowsh dashboard` · `glowsh greet compact\|full` | show the full board / choose what new terminals open with |
 | `glowsh <feature> on\|off` | toggle `greet`, `logo`, `sysinfo`, `sholat`, `calendar`, `moon`, `quote`, `recent`, `auto`, `seasonal`, `notify`, `typo`, `guard`, `stats` |
 | `glowsh notify <seconds>` · `glowsh notify test` | notification threshold / send a test notification |
 | `glowsh name <name>` · `glowsh name reset` | set the name shown in your prompt & greeting (saved, edit anytime) |

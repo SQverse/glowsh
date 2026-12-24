@@ -98,24 +98,27 @@ Perintah yang berjalan 30 detik atau lebih akan memunculkan notifikasi Windows s
 
 ### 👋 Dashboard sapaan
 
-Setiap terminal dibuka, muncul **logo GLOWSH** dari huruf blok dengan gradasi warna tema kamu, ditambah panel-panel yang tersusun otomatis mengikuti lebar jendela:
+Setiap terminal dibuka, muncul **logo GLOWSH** dengan gradasi warna tema kamu, lalu satu baris kolom tanpa kotak yang sejajar dan menyesuaikan lebar jendela:
 
-- **Sistem**: versi Windows, bar RAM dan disk, lama laptop menyala, serta jumlah perintah dan streak hari ini
-- **Jadwal sholat** sesuai kotamu (metode Kemenag RI: Subuh 20°, Isya 18°, ihtiyath 2 menit), waktu sholat berikutnya disorot dengan hitung mundur, dihitung tanpa internet
-- **Kalender**: bulan ini, tanggal hari ini disorot, hari Minggu dan libur nasional bertanggal tetap berwarna merah, **tanggal hijriah** (berganti saat Maghrib), dan **gambar bulan** yang mengikuti fase bulan hari itu
-- **Quote harian** dengan 4 kategori: *lucu* (humor programmer), *hidup*, *agama*, dan *diri* (self development)
+- **Di sebelah logo**: sapaan, tanggal, **tanggal hijriah** (berganti saat Maghrib), fase bulan, baterai, dan tema
+- **Sholat** sesuai kotamu (metode Kemenag RI: Subuh 20°, Isya 18°, ihtiyath 2 menit), waktu berikutnya disorot dengan hitung mundur, dihitung tanpa internet
+- **Kalender** bulan ini, hari Minggu dan libur nasional bertanggal tetap berwarna merah
+- **Sistem**: RAM, disk, lama laptop menyala, jumlah perintah hari ini, dan streak
 - **Folder terakhir** lengkap dengan branch git-nya; lompat lagi dengan `glowsh go 1`
+- **Quote harian** dengan 4 kategori: *lucu* (humor programmer), *hidup*, *agama*, dan *diri* (self development)
 
 ```powershell
+glowsh dashboard              # tampilkan papan ini kapan saja
+glowsh greet ringkas          # sapaan tiga baris saja (kembali: glowsh greet lengkap)
 glowsh lokasi Bandung         # kota untuk jadwal sholat (atau: glowsh lokasi -6.91 107.61 Rumah)
 glowsh sholat                 # jadwal sholat hari ini
 glowsh hijri +1               # koreksi tanggal hijriah kalau beda dengan penetapan di Indonesia
 glowsh name Abid              # nama di prompt & sapaan
 glowsh quote agama            # quote acak dari satu kategori
 glowsh quote kinds lucu,hidup # kategori yang dipakai quote harian
-glowsh quote mode acak        # quote baru setiap terminal dibuka (bawaan: harian)
+glowsh quote mode acak        # quote baru setiap papan dibuka (bawaan: harian)
 glowsh go                     # daftar folder terakhir, lalu: glowsh go 2 / glowsh go web
-glowsh calendar off           # tiap panel bisa dimatikan: logo, sysinfo, calendar, quote, recent
+glowsh calendar off           # tiap bagian bisa dimatikan: logo, sholat, calendar, moon, sysinfo, recent, quote
 ```
 
 ### 🩺 Glowsh Doctor
@@ -179,6 +182,7 @@ Seluruh tampilan tersedia dalam **Bahasa Indonesia** dan **English**. Ganti kapa
 | `glowsh go [nomor\|nama]` | lompat ke folder yang baru dibuka |
 | `glowsh lokasi <kota>` · `glowsh sholat` | atur lokasi / lihat jadwal sholat hari ini |
 | `glowsh hijri [+1\|-1\|0]` | tanggal hijriah dan koreksinya |
+| `glowsh dashboard` · `glowsh greet ringkas\|lengkap` | tampilkan papan lengkap / pilih isi sapaan terminal baru |
 | `glowsh <fitur> on\|off` | nyalakan/matikan `greet`, `logo`, `sysinfo`, `sholat`, `calendar`, `moon`, `quote`, `recent`, `auto`, `seasonal`, `notify`, `typo`, `guard`, `stats` |
 | `glowsh notify <detik>` · `glowsh notify test` | batas waktu notifikasi / kirim notifikasi uji |
 | `glowsh name <nama>` · `glowsh name reset` | ganti nama di prompt & sapaan (tersimpan, bisa diubah kapan saja) |
