@@ -19,7 +19,7 @@
 #>
 
 # ============================================================ konfigurasi
-$GlowshVersion = '0.6.0'
+$GlowshVersion = '0.6.1'
 $GlowshRepoRaw = 'https://raw.githubusercontent.com/SQverse/glowsh/main'
 $GlowHome      = Join-Path $HOME '.glowsh'
 $BinDir        = Join-Path $GlowHome 'bin'
@@ -1485,6 +1485,14 @@ function Test-FontInstalled {
     return $false
 }
 
+# Windows 11 baru membuat folder data Windows Terminal saat dibuka pertama kali, jadi paketnya juga ditanya
+function Test-WtInstalled([string]$Key) {
+    if ($Key -eq 'unpackaged') { return (Test-Path $WtPortableExe) }
+    if (Test-Path (Split-Path (Split-Path $WtTargets[$Key]))) { return $true }
+    $name = if ($Key -eq 'preview') { 'Microsoft.WindowsTerminalPreview' } else { 'Microsoft.WindowsTerminal' }
+    try { return [bool](Get-AppxPackage -Name $name -ErrorAction Stop) } catch { return $false }
+}
+
 function Test-WindowsTerminal {
     if (Test-Path $WtPortableExe) { return $true }
     foreach ($p in $WtTargets.Values) { if (Test-Path (Split-Path $p)) { return $true } }
@@ -1493,7 +1501,9 @@ function Test-WindowsTerminal {
 }
 
 function Start-GlowshTerminal {
-    if (Test-Path $WtPortableExe) { Start-Process $WtPortableExe } else { Start-Process 'wt.exe' }
+    if (Test-Path $WtPortableExe) { Start-Process $WtPortableExe; return }
+    try { Start-Process 'wt.exe' }
+    catch { Start-Process 'explorer.exe' 'shell:AppsFolder\Microsoft.WindowsTerminal_8wekyb3d8bbwe!App' }  # perintah wt belum didaftarkan Windows
 }
 
 function Get-GlowshCurrentTheme {
@@ -2035,11 +2045,12 @@ function Update-WTSettings($Theme) {
         # Bug PS 5.1: tanpa ini, array bisa diserialisasi jadi {"value":[...],"Count":n}
         Remove-TypeData System.Array -ErrorAction SilentlyContinue
     }
-    # Windows Terminal portable yang belum pernah dibuka belum punya settings.json -> buat versi minimal.
-    $unp = $WtTargets['unpackaged']
-    if ((Test-Path $WtPortableExe) -and -not (Test-Path $unp)) {
-        New-Item -ItemType Directory -Path (Split-Path $unp) -Force | Out-Null
-        Write-Utf8NoBom $unp '{ "$schema": "https://aka.ms/terminal-profiles-schema", "keybindings": [], "profiles": { "defaults": {}, "list": [] }, "schemes": [] }'
+    # Windows Terminal yang belum pernah dibuka (portable, atau bawaan Windows 11) belum punya settings.json -> buat versi minimal.
+    foreach ($key in @($WtTargets.Keys)) {
+        $path = $WtTargets[$key]
+        if ((Test-Path $path) -or -not (Test-WtInstalled $key)) { continue }
+        New-Item -ItemType Directory -Path (Split-Path $path) -Force | Out-Null
+        Write-Utf8NoBom $path '{ "$schema": "https://aka.ms/terminal-profiles-schema", "keybindings": [], "profiles": { "defaults": {}, "list": [] }, "schemes": [] }'
     }
     $applied = 0
     foreach ($key in @($WtTargets.Keys)) {

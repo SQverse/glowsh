@@ -160,11 +160,24 @@ if (Get-Module -ListAvailable -Name Terminal-Icons) {
 }
 
 # ============================================================ 7. clink (CMD)
-$clinkExe = Get-ChildItem (Join-Path $GlowHome 'clink') -Filter 'clink_*.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
-if ($clinkExe) {
+# Foldernya berisi Clink untuk semua jenis prosesor; yang dijalankan harus yang cocok dengan komputer ini
+$arch = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
+$names = switch ($arch) { 'ARM64' { 'clink_arm64.exe', 'clink_x64.exe' } 'x86' { , 'clink_x86.exe' } default { , 'clink_x64.exe' } }
+$clinkExe = $names | ForEach-Object { Join-Path $GlowHome "clink\$_" } | Where-Object { Test-Path $_ } | Select-Object -First 1
+$cmdKey = 'HKCU:\Software\Microsoft\Command Processor'
+$autorun = { [string](Get-ItemProperty -Path $cmdKey -Name AutoRun -ErrorAction SilentlyContinue).AutoRun }
+if ($clinkExe -or (& $autorun) -like "*$GlowHome*") {
     Write-Step (L 'Lepas Clink dari CMD' 'Detaching Clink from CMD')
-    try { & $clinkExe.FullName autorun uninstall | Out-Null; Write-Ok (L 'Selesai' 'Done') }
-    catch { Write-Bad $_.Exception.Message; $warnings++ }
+    try {
+        if ($clinkExe) { try { & $clinkExe autorun uninstall | Out-Null } catch {} }
+        # Kalau masih tersisa, buang bagian milik Glowsh saja. Tanpa ini CMD mencari Clink yang sudah dihapus.
+        $left = & $autorun
+        if ($left -like "*$GlowHome*") {
+            $keep = @($left -split '&' | ForEach-Object { $_.Trim() } | Where-Object { $_ -and $_ -notlike "*$GlowHome*" }) -join ' & '
+            if ($keep) { Set-ItemProperty -Path $cmdKey -Name AutoRun -Value $keep } else { Remove-ItemProperty -Path $cmdKey -Name AutoRun }
+        }
+        Write-Ok (L 'Selesai' 'Done')
+    } catch { Write-Bad $_.Exception.Message; $warnings++ }
 }
 
 # ============================================================ 8. perintah glowsh di PATH
@@ -185,8 +198,22 @@ try {
 # ============================================================ 9. folder glowsh
 Write-Step (L 'Hapus folder ~\.glowsh' 'Deleting ~\.glowsh')
 if (Test-Path $GlowHome) {
-    try { Remove-Item $GlowHome -Recurse -Force; Write-Ok (L 'Dihapus' 'Deleted') }
-    catch { Write-Bad (L 'Sebagian file masih dipakai. Tutup semua terminal lalu hapus manual:' 'Some files are still in use. Close all terminals and delete it manually:'); Write-Host "         $GlowHome"; $warnings++ }
+    try {
+        for ($try = 1; $true; $try++) {  # program yang baru selesai kadang masih memegang filenya sebentar
+            try { Remove-Item $GlowHome -Recurse -Force; break }
+            catch {
+                if ($try -ge 6) { throw }
+                # File yang sedang dipakai terminal lain (juga terminal ini) tidak bisa dihapus, tapi bisa dipindah ke TEMP
+                foreach ($file in @(Get-ChildItem $GlowHome -Recurse -File -Force -ErrorAction SilentlyContinue)) {
+                    try { Remove-Item -LiteralPath $file.FullName -Force }
+                    catch { try { Move-Item -LiteralPath $file.FullName (Join-Path $env:TEMP "glowsh-$([guid]::NewGuid().ToString('N'))$($file.Extension)") -Force } catch {} }
+                }
+                Start-Sleep -Milliseconds 300
+            }
+        }
+        Write-Ok (L 'Dihapus' 'Deleted')
+    }
+    catch { Write-Note $_.Exception.Message; Write-Bad (L 'Sebagian file masih dipakai. Tutup semua terminal lalu hapus manual:' 'Some files are still in use. Close all terminals and delete it manually:'); Write-Host "         $GlowHome"; $warnings++ }
 } else { Write-Ok (L 'Tidak ada' 'Nothing to delete') }
 
 Write-Host ''
