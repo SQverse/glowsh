@@ -351,7 +351,8 @@ function Get-GlowshLogo($Pal) {
 }
 
 # RAM & lama menyala langsung dari Windows (tanpa WMI yang lambat). Komponen kecil ini dikompilasi
-# sekali ke ~\.glowsh\bin\GlowshSys1.dll, sesudahnya tinggal dimuat. WMI tetap dipakai sebagai cadangan.
+# sekali ke ~\.glowsh\bin, sesudahnya tinggal dimuat. PowerShell 5.1 (Desktop) dan 7 (Core) punya file sendiri,
+# karena hasil kompilasinya tidak bisa saling dipakai. WMI tetap dipakai sebagai cadangan.
 function Get-GlowshSysInfo {
     $res = @{ Os = $null; Ram = $null; UptimeMs = $null }
     try {
@@ -362,7 +363,7 @@ function Get-GlowshSysInfo {
     } catch {}
     try {
         if (-not ('GlowshSys.Native' -as [type])) {
-            $dll = Join-Path $HOME '.glowsh\bin\GlowshSys1.dll'
+            $dll = Join-Path $HOME ".glowsh\bin\GlowshSys2-$($PSVersionTable.PSEdition).dll"
             if (-not (Test-Path $dll)) {
                 $src = @"
 using System;
@@ -387,7 +388,10 @@ namespace GlowshSys {
 }
 "@
                 New-Item -ItemType Directory -Path (Split-Path $dll) -Force | Out-Null
-                Add-Type -TypeDefinition $src -OutputAssembly $dll -OutputType Library -ErrorAction Stop
+                # Ditulis ke nama lain dulu, supaya terminal yang dibuka bersamaan tidak memuat file yang belum selesai
+                $part = "$dll.$PID.dll"
+                Add-Type -TypeDefinition $src -OutputAssembly $part -OutputType Library -ErrorAction Stop
+                try { [IO.File]::Move($part, $dll) } catch { if (Test-Path $dll) { Remove-Item $part -Force -ErrorAction SilentlyContinue } else { $dll = $part } }
             }
             if (-not ('GlowshSys.Native' -as [type])) { Add-Type -Path $dll -ErrorAction Stop }
         }
