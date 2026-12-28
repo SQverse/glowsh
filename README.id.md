@@ -37,6 +37,8 @@ glowsh theme neon     # langsung pakai
 | `neon` | cyberpunk, kota malam penuh lampu |
 | `laut` | biru toska laut tropis & karang |
 | `pagi` | terang & segar untuk pagi hari |
+| `sakura` · `peach` · `mentega` · `matcha` · `awan` · `lavender` · `latte` | pastel lembut berlatar terang |
+| `beri` | pink beri berlatar gelap |
 | `dracula` · `catppuccin` · `tokyonight` | tema klasik |
 
 ### 🖼️ Tema dari wallpaper kamu

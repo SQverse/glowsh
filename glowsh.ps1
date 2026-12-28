@@ -19,7 +19,7 @@
 #>
 
 # ============================================================ konfigurasi
-$GlowshVersion = '0.6.1'
+$GlowshVersion = '0.7.0'
 $GlowshRepoRaw = 'https://raw.githubusercontent.com/SQverse/glowsh/main'
 $GlowHome      = Join-Path $HOME '.glowsh'
 $BinDir        = Join-Path $GlowHome 'bin'
@@ -1015,6 +1015,46 @@ $GlowshThemes = [ordered]@{
             brightBlue = '#7AA2F7'; brightPurple = '#BB9AF7'; brightCyan = '#7DCFFF'; brightWhite = '#C0CAF5'
         }
     }
+    sakura = @{
+        Title = 'Sakura'; Signature = $true; Desc = @('manis: merah muda bunga sakura', 'sweet: soft pink cherry blossom')
+        Accents = @{ a1 = '#C2416F'; a2 = '#5F8A57'; a3 = '#8A5BA6'; a4 = '#A8662B'; ok = '#3F7F55'; err = '#CF3F4F'; muted = '#97707E' }
+        Palette = @{ bg = '#FFF4F6'; fg = '#43232F'; light = $true }
+    }
+    peach = @{
+        Title = 'Peach'; Signature = $true; Desc = @('manis: buah persik, jingga lembut', 'sweet: soft peach orange')
+        Accents = @{ a1 = '#C2532C'; a2 = '#2F827C'; a3 = '#A84A72'; a4 = '#8F6A00'; ok = '#3F7F55'; err = '#CB3B46'; muted = '#94735F' }
+        Palette = @{ bg = '#FFF4EC'; fg = '#43291E'; light = $true }
+    }
+    mentega = @{
+        Title = 'Mentega'; Signature = $true; Desc = @('manis: kuning mentega yang lembut', 'sweet: soft butter yellow')
+        Accents = @{ a1 = '#8F6A00'; a2 = '#4A78AB'; a3 = '#A65A2E'; a4 = '#4F7F45'; ok = '#4F7F45'; err = '#C8452F'; muted = '#857955' }
+        Palette = @{ bg = '#FFFAE6'; fg = '#392F14'; light = $true }
+    }
+    matcha = @{
+        Title = 'Matcha'; Signature = $true; Desc = @('manis: hijau teh dan krem', 'sweet: tea green and cream')
+        Accents = @{ a1 = '#557A2B'; a2 = '#A9682C'; a3 = '#2F7F78'; a4 = '#8A6D12'; ok = '#3E7F4A'; err = '#C24A3A'; muted = '#74805F' }
+        Palette = @{ bg = '#F5F7E8'; fg = '#2B3421'; light = $true }
+    }
+    awan = @{
+        Title = 'Awan'; Signature = $true; Desc = @('manis: biru muda dan putih awan', 'sweet: light blue and cloud white')
+        Accents = @{ a1 = '#2A76B0'; a2 = '#C2587F'; a3 = '#6A62BD'; a4 = '#2B7F85'; ok = '#2F7F5C'; err = '#CF4157'; muted = '#66809A' }
+        Palette = @{ bg = '#F1F8FE'; fg = '#1D3247'; light = $true }
+    }
+    lavender = @{
+        Title = 'Lavender'; Signature = $true; Desc = @('manis: ungu muda dan putih susu', 'sweet: light purple and milk white')
+        Accents = @{ a1 = '#7450BD'; a2 = '#B4508F'; a3 = '#3F74B5'; a4 = '#8F6420'; ok = '#2F7F68'; err = '#CB3F63'; muted = '#7D739B' }
+        Palette = @{ bg = '#F7F4FF'; fg = '#2D2547'; light = $true }
+    }
+    latte = @{
+        Title = 'Latte'; Signature = $true; Desc = @('manis: cokelat susu, tenang dan netral', 'sweet: milk coffee, calm and neutral')
+        Accents = @{ a1 = '#8F5A33'; a2 = '#5F7350'; a3 = '#9C4E3C'; a4 = '#7F6A14'; ok = '#4F7540'; err = '#BC4335'; muted = '#8A7565' }
+        Palette = @{ bg = '#FAF3EA'; fg = '#3A291E'; light = $true }
+    }
+    beri = @{
+        Title = 'Beri'; Signature = $true; Desc = @('manis: pink beri di malam hari', 'sweet: berry pink at night')
+        Accents = @{ a1 = '#F47FA6'; a2 = '#C99BEB'; a3 = '#8FB4F5'; a4 = '#F6C177'; ok = '#8FD9A8'; err = '#FF6B7D'; muted = '#9C6E86' }
+        Palette = @{ bg = '#2B1220'; fg = '#FDE9F1' }
+    }
     merdeka = @{
         Title = 'Merdeka'; Signature = $true; Season = $true
         Desc = @('musiman: merah putih, 16-18 Agustus', 'seasonal: red & white, Indonesian Independence Day (Aug 16-18)')
@@ -1588,6 +1628,21 @@ function Get-HueDistance([double]$A, [double]$B) {
     if ($d -gt 180) { return 360 - $d } else { return $d }
 }
 
+function Get-ContrastRatio([string]$One, [string]$Two) {
+    $lum = foreach ($hex in $One, $Two) {
+        $v = @(Get-RgbParts $hex | ForEach-Object { $x = $_ / 255; if ($x -le 0.04045) { $x / 12.92 } else { [Math]::Pow(($x + 0.055) / 1.055, 2.4) } })
+        0.2126 * $v[0] + 0.7152 * $v[1] + 0.0722 * $v[2]
+    }
+    return ([Math]::Max($lum[0], $lum[1]) + 0.05) / ([Math]::Min($lum[0], $lum[1]) + 0.05)
+}
+
+# Untuk latar terang: warnanya digelapkan sampai terbaca (hijau, kuning & cyan paling butuh)
+function Get-DarkEnough([double]$H, [double]$S, [double]$L, [string]$Bg, [double]$Goal) {
+    $color = ConvertFrom-Hsl $H $S $L
+    while ($L -gt 0.12 -and (Get-ContrastRatio $color $Bg) -lt $Goal) { $L -= 0.02; $color = ConvertFrom-Hsl $H $S $L }
+    return $color
+}
+
 # Buat 16 warna terminal dari background, foreground & warna aksen.
 # Warna dasar (merah, hijau, dst.) tetap di posisinya supaya output program tetap terbaca,
 # tapi digeser ke arah aksen terdekat supaya serasi.
@@ -1605,12 +1660,12 @@ function New-GlowshScheme([string]$Name, [string]$Bg, [string]$Fg, [string[]]$Ac
             $h = ($h + $diff * 0.6 + 360) % 360
         }
         $bright = 'bright' + $k.Substring(0, 1).ToUpper() + $k.Substring(1)
-        if ($Light) { $s[$k] = ConvertFrom-Hsl $h 0.62 0.40; $s[$bright] = ConvertFrom-Hsl $h 0.70 0.50 }
+        if ($Light) { $s[$k] = Get-DarkEnough $h 0.62 0.40 $Bg 4.6; $s[$bright] = Get-DarkEnough $h 0.70 0.50 $Bg 4 }
         else        { $s[$k] = ConvertFrom-Hsl $h 0.70 0.66; $s[$bright] = ConvertFrom-Hsl $h 0.80 0.76 }
     }
     if ($Light) {
-        $s.black = $Fg; $s.white = Get-MixedColor $Bg $Fg 0.55
-        $s.brightBlack = Get-MixedColor $Bg $Fg 0.45; $s.brightWhite = Get-MixedColor $Bg $Fg 0.75
+        $s.black = $Fg; $s.white = Get-MixedColor $Bg $Fg 0.7
+        $s.brightBlack = Get-MixedColor $Bg $Fg 0.6; $s.brightWhite = Get-MixedColor $Bg $Fg 0.85
     } else {
         $s.black = Get-MixedColor $Bg $Fg 0.12; $s.white = Get-MixedColor $Bg $Fg 0.85
         $s.brightBlack = Get-MixedColor $Bg $Fg 0.42; $s.brightWhite = $Fg

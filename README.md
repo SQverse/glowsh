@@ -37,6 +37,8 @@ glowsh theme neon     # apply directly
 | `neon` | cyberpunk city lights at night |
 | `laut` | *"sea"*: tropical turquoise & coral |
 | `pagi` | *"morning"*: bright & fresh light theme |
+| `sakura` · `peach` · `mentega` · `matcha` · `awan` · `lavender` · `latte` | soft pastels on a light background: cherry blossom, peach, butter, matcha, cloud, lavender, milk coffee |
+| `beri` | berry pink on a dark background |
 | `dracula` · `catppuccin` · `tokyonight` | classics |
 
 ### 🖼️ A theme from your wallpaper
