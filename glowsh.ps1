@@ -211,8 +211,9 @@ function Get-GlowshQuote([string[]]$Kinds, [switch]$Random) {
 
 function ConvertTo-GlowshPal([string]$A1, [string]$A2, [string]$Muted, [string]$Err = '#FF5F7E', [string]$Bg = '#101018') {
     $rgb = { param($hex) $x = ([string]$hex).TrimStart('#'); @([Convert]::ToInt32($x.Substring(0, 2), 16), [Convert]::ToInt32($x.Substring(2, 2), 16), [Convert]::ToInt32($x.Substring(4, 2), 16)) }
-    $p1 = & $rgb $A1; $p2 = & $rgb $A2
-    return @{ P1 = $p1; P2 = $p2; c1 = $p1 -join ';'; c2 = $p2 -join ';'; cm = (& $rgb $Muted) -join ';'; err = (& $rgb $Err) -join ';'; bg = (& $rgb $Bg) -join ';' }
+    $p1 = & $rgb $A1; $p2 = & $rgb $A2; $m = & $rgb $Muted; $b = & $rgb $Bg
+    return @{ P1 = $p1; P2 = $p2; c1 = $p1 -join ';'; c2 = $p2 -join ';'; cm = $m -join ';'; err = (& $rgb $Err) -join ';'; bg = $b -join ';'
+              track = '{0};{1};{2}' -f [int]($b[0] + ($m[0] - $b[0]) * 0.4), [int]($b[1] + ($m[1] - $b[1]) * 0.4), [int]($b[2] + ($m[2] - $b[2]) * 0.4) }   # bagian kosong bar
 }
 
 function Get-GlowshVisibleLength([string]$S) { return ($S -replace "$([char]27)\[[0-9;]*m", '').Length }
@@ -267,7 +268,7 @@ function New-GlowshBar([double]$Pct, [int]$Cells, $Pal) {
                 $c = '{0};{1};{2}' -f [int]($Pal.P1[0] + ($Pal.P2[0] - $Pal.P1[0]) * $t), [int]($Pal.P1[1] + ($Pal.P2[1] - $Pal.P1[1]) * $t), [int]($Pal.P1[2] + ($Pal.P2[2] - $Pal.P1[2]) * $t)
             }
             [void]$sb.Append("$e[38;2;${c}m$seg")
-        } else { [void]$sb.Append("$e[2;38;2;$($Pal.cm)m$seg$e[22m") }
+        } else { [void]$sb.Append("$e[38;2;$($Pal.track)m$seg") }
     }
     [void]$sb.Append("$e[0m")
     return $sb.ToString()
